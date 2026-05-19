@@ -61,10 +61,10 @@ let
 
   commands = builtins.map (x: assert assertCommand x; if builtins.typeOf x == "string" then { Path = x; Description = x; } else x) (
     [ {
-      Path = "powershell.exe Set-ExecutionPolicy -Force Unrestricted";
+      Path = ''powershell.exe -ExecutionPolicy Bypass -Command "Set-ExecutionPolicy -Force Unrestricted"'';
       Description = "Allow unsigned powershell scripts.";
     } {
-      Path = ''powershell.exe ${driveLetter}\win-bundle-installer.exe'';
+      Path = ''powershell.exe -ExecutionPolicy Bypass -File ${driveLetter}\win-bundle-installer.exe'';
       Description = "Install any declared packages.";
     } {
       Path = "net accounts /maxpwage:unlimited";
@@ -73,7 +73,7 @@ let
     ++ setupCommands
     ++ [
       {
-        Path = ''powershell.exe ${driveLetter}\setup.ps1'';
+        Path = ''powershell.exe -ExecutionPolicy Bypass -File ${driveLetter}\setup.ps1'';
         Description = "Setup SSH and keys";
       }
     ]
