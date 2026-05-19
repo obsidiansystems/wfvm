@@ -182,17 +182,7 @@ let
     echo "Done"
 
     mv c.img $out
-  '')) baseImage (
-    [
-      {
-        name = "DisablePasswordExpiry";
-        script = ''
-          win-exec 'wmic UserAccount set PasswordExpires=False'
-        '';
-      }
-    ] ++
-    installCommands
-  );
+  '')) baseImage installCommands;
 
 in
 
