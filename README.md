@@ -15,10 +15,10 @@ A Nix library to create and manage virtual machines running Windows, a medieval 
 * When used with Hydra, redistribution of nonfree content can be blocked.
 
 Example applications:
+
 * Creating reproducible Windows VM images with pre-installed software.
 * Compiling Conda packages with Visual Studio in a fully reproducible manner and without having to deal with the constant data corruption caused by Conda.
 * Running Windows unit tests on Hydra.
-
 
 Thanks to Adam Höse from Tweag.io for help with this development.
 
@@ -29,22 +29,18 @@ Install a Windows image
 -----------------------
 
 1. Adjust demo-image.nix accordingly
-2. Run:
+2. Download Windows Image and add it to nix store
 
-If in impure mode
-```shell
-nix-build demo-image.nix
-./result
-```
-Results in a file called c.img
+    ```shell
+    nix-store --add-fixed sha256 <image>
+    ```
 
-If in pure mode
-```shell
-nix-build demo-image.nix
-ls -la ./result
-```
-Results in a symlink to the image in the nix store
+3. Run:
 
+    ```shell
+    nix build .#demoImage
+    ./result
+    ```
 
 Impure/pure mode
 ----------------
@@ -53,14 +49,10 @@ Sometimes it can be useful to build the image _outside_ of the Nix sandbox for d
 
 For this purpose we have an attribute called `impureMode` which outputs the shell script used by Nix inside the sandbox to build the image.
 
+`impureMode` is meant for debugging the base image, so it does not execute the full incremental process.
 
 Usage with Nix Flakes
 ---------------------
-
-Build the demo by running:
-```shell
-nix build .#demoImage
-```
 
 This project's **flake.nix** exposes its functions under `lib`. To use
 in your own project, setup your flake like this:
