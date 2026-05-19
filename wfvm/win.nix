@@ -37,8 +37,8 @@ let
   );
 
   windowsIso = if windowsImage != null then windowsImage else pkgs.requireFile rec {
-    name = "Win11_22H2_English_x64v2.iso";
-    sha256 = "0xhhxy47yaf1jsfmskym5f65hljw8q0aqs70my86m402i6dsjnc0";
+    name = "Win11_25H2_English_x64_v2.iso";
+    sha256 = "768984706b909479417b2368438909440f2967ff05c6a9195ed2667254e465e3";
     message = "Get disk image ${name} from https://www.microsoft.com/en-us/software-download/windows11/";
   };
 
