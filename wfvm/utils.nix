@@ -1,5 +1,5 @@
 { pkgs
-, baseRtc ? "2022-10-10T10:10:10"
+, rtcString ? "base=localtime,clock=host"
 , cores ? "4"
 , qemuMem ? "4G"
 , efi ? true
@@ -22,7 +22,7 @@ rec {
     "-m ${qemuMem}"
     "-M q35,smm=on"
     "-vga std"
-    "-rtc base=${baseRtc}"
+    "-rtc ${rtcString}"
     "-device qemu-xhci"
     "-device virtio-net-pci,netdev=n1"
   ] ++ pkgs.lib.optionals efi [
