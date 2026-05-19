@@ -130,20 +130,26 @@ let
       <settings pass="windowsPE">
         <component name="Microsoft-Windows-PnpCustomizationsWinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
           <DriverPaths>
+            <!-- Storage driver: needed for the 70 GB virtio disk -->
             <PathAndCredentials wcm:action="add" wcm:keyValue="1">
-              <Path>D:\</Path>
+              <Path>C:\virtio\viostor\w11\amd64</Path>
             </PathAndCredentials>
             <PathAndCredentials wcm:action="add" wcm:keyValue="2">
-              <Path>E:\</Path>
+              <Path>D:\virtio\viostor\w11\amd64</Path>
             </PathAndCredentials>
             <PathAndCredentials wcm:action="add" wcm:keyValue="3">
-              <Path>C:\virtio\amd64\w10</Path>
+              <Path>E:\virtio\viostor\w11\amd64</Path>
             </PathAndCredentials>
+
+            <!-- Network driver -->
             <PathAndCredentials wcm:action="add" wcm:keyValue="4">
-              <Path>C:\virtio\NetKVM\w10\amd64</Path>
+              <Path>C:\virtio\NetKVM\w11\amd64</Path>
             </PathAndCredentials>
             <PathAndCredentials wcm:action="add" wcm:keyValue="5">
-              <Path>C:\virtio\qxldod\w10\amd64</Path>
+              <Path>D:\virtio\NetKVM\w11\amd64</Path>
+            </PathAndCredentials>
+            <PathAndCredentials wcm:action="add" wcm:keyValue="6">
+              <Path>E:\virtio\NetKVM\w11\amd64</Path>
             </PathAndCredentials>
           </DriverPaths>
         </component>
@@ -207,7 +213,7 @@ let
                 <PartitionID>3</PartitionID>
               </InstallTo>
               <InstallFrom>
-                <Path>\install.swm</Path>
+                <Path>${driveLetter}\sources\install.swm</Path>
                 <MetaData wcm:action="add">
                   <Key>/IMAGE/NAME</Key>
                   <Value>${imageSelection}</Value>

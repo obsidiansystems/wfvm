@@ -21,7 +21,7 @@ rec {
     "-smp ${cores}"
     "-m ${qemuMem}"
     "-M q35,smm=on"
-    "-vga qxl"
+    "-vga std"
     "-rtc base=${baseRtc}"
     "-device qemu-xhci"
     "-device virtio-net-pci,netdev=n1"
