@@ -8,6 +8,7 @@
 , systemLocale ? "en-US"
 , users ? {}
 , productKey ? null
+, productKeyWillShowUI ? "OnError"
 , defaultUser ? "wfvm"
 , setupCommands ? []
 , timeZone ? "UTC"
@@ -217,8 +218,8 @@ let
 
           <UserData>
             <ProductKey>
-              ${if productKey != null then "<Key>${productKey}</Key>" else "<Key/>"}
-              <WillShowUI>OnError</WillShowUI>
+              <Key>${productKey}</Key>
+              <WillShowUI>${productKeyWillShowUI}</WillShowUI>
             </ProductKey>
             <AcceptEula>true</AcceptEula>
             <FullName>${fullName}</FullName>

@@ -69,7 +69,11 @@ wfvm.makeWindowsImage {
   # };
 
   # License key (required)
-  # productKey = throw "Search the f* web"
+  # This is a generic volume license key (GVLK) from
+  # https://learn.microsoft.com/en-us/windows-server/get-started/kms-client-activation-keys
+  # Lets you install Windows, but does NOT activate it.
+  # Fine for VMs, CI and testing.
+  productKey = "MH37W-N47XK-V7XM9-C7227-GCQG9";
   imageSelection = "Windows 11 Pro N";
 
 
