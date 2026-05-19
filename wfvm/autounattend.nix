@@ -17,6 +17,7 @@
 , driveLetter ? "D:"
 , efi ? true
 , imageSelection ? "Windows 11 Pro N"
+, shutdown ? true
 , enableTpm
 , ...
 }:
@@ -123,6 +124,25 @@ let
 
   diskId =
     if efi then 2 else 1;
+
+  firstLogonCommands = lib.optionalString (shutdown || administratorPassword != null) ''
+    <FirstLogonCommands>
+      ${if administratorPassword != null then ''
+        <SynchronousCommand wcm:action="add">
+          <Order>98</Order>
+          <Description>Enable built-in Administrator account</Description>
+          <CommandLine>cmd.exe /c net user Administrator ${administratorPassword} /active:yes</CommandLine>
+        </SynchronousCommand>
+      '' else ""}
+      ${if shutdown then ''
+        <SynchronousCommand wcm:action="add">
+          <Order>99</Order>
+          <Description>Shutdown after first logon.</Description>
+          <CommandLine>cmd.exe /c shutdown /s /t 0 /f</CommandLine>
+        </SynchronousCommand>
+      '' else ""}
+    </FirstLogonCommands>
+  '';
 
   autounattendXML = pkgs.writeText "autounattend.xml" ''
     <?xml version="1.0" encoding="utf-8"?>
@@ -265,12 +285,6 @@ let
           <TimeZone>${timeZone}</TimeZone>
 
           <UserAccounts>
-            ${if administratorPassword != null then ''
-    <AdministratorPassword>
-      <Value>${administratorPassword}</Value>
-      <PlainText>true</PlainText>
-    </AdministratorPassword>
-  '' else ""}
             <LocalAccounts>
               ${builtins.concatStringsSep "\n" (builtins.map mkUser flatUsers)}
             </LocalAccounts>
@@ -286,13 +300,7 @@ let
       <Username>${defaultUser}</Username>
     </AutoLogon>
   ''}
-
-        </component>
-        <component name="Microsoft-Windows-Deployment" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-          <Reseal>
-            <ForceShutdownNow>true</ForceShutdownNow>
-            <Mode>OOBE</Mode>
-          </Reseal>
+          ${firstLogonCommands}
         </component>
       </settings>
 
