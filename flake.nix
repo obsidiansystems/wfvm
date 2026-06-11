@@ -19,7 +19,7 @@
 
       packages.${system} = rec {
         demoImage = import ./wfvm/demo-image.nix {
-          inherit self;
+          inherit pkgs self;
         };
 
         default = lib.utils.wfvm-run {

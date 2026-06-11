@@ -59,6 +59,10 @@ wfvm.makeWindowsImage {
       ])
       anaconda3 msys2
     ];
+  # These commands need internet. Adding commands here leads to one additional
+  # layer at the end, that enables internet connection through the host
+  # (restrict=off + no sandbox via script output).
+  internetInstallCommands = [ wfvm.layers.internet-test ];
 
   # services = {
   #   # Enable remote management

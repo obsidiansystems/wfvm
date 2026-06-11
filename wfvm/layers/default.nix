@@ -165,6 +165,17 @@ in
     '';
   };
 
+  # Verify internet connection through host works.
+  # This should only be added to `internetInstallCommands`, which creates a script
+  # to be executed outside of the sandbox, like `impureMode=true` does.
+  internet-test = {
+    name = "internet-test";
+    script = ''
+      echo Testing internet...
+      win-exec 'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 \"http://www.msftconnecttest.com/connecttest.txt\" | Select-Object -ExpandProperty Content"'
+    '';
+  };
+
   # Chain together layers that are quick to run so that the VM does
   # not have to be started/shutdown for each.
   collapseLayers = scripts: {
