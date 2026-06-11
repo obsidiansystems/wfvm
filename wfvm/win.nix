@@ -151,7 +151,8 @@ let
     ] ++ (v.buildInputs or []);
   } (let
     script = pkgs.writeScript "${v.name}-script" v.script;
-    qemuParams = utils.mkQemuFlags (lib.optional (!impureMode) "-display none" ++ [
+    qemuParams = utils.mkQemuFlags ([
+      "-display none"
       # Output image
       "-drive"
       "file=c.img,index=0,media=disk,if=virtio,cache=unsafe"
