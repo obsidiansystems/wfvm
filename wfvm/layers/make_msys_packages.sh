@@ -9,7 +9,7 @@ let
 in
   wfvm.utils.wfvm-run {
     name = \"get-msys-packages\";
-    image = wfvm.makeWindowsImage { installCommands = [ wfvm.layers.msys2 ]; };
+    image = wfvm.makeWindowsImage { offlineInstallCommands = [ wfvm.layers.msys2 ]; };
     script = ''
       cat > getmsyspackages.bat << EOF
       set MSYS=C:\\MSYS64

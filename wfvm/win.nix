@@ -3,7 +3,8 @@
 , windowsImage ? null
 , autoUnattendParams ? {}
 , impureMode ? false
-, installCommands ? []
+, offlineInstallCommands ? []
+, internetInstallCommands ? []
 , users ? {}
 , enableTpm ? true
 # autounattend always installs index 1, so this default is backward-compatible
@@ -145,7 +146,7 @@ let
     mv c.img $out
   '';
 
-  finalImage = builtins.foldl' (acc: v: pkgs.runCommand "RESTRICTDIST-${v.name}.img" {
+  finalOfflineImage = builtins.foldl' (acc: v: pkgs.runCommand "RESTRICTDIST-${v.name}.img" {
     buildInputs = with utils; [
       qemu win-wait win-exec win-put
     ] ++ (v.buildInputs or []);
@@ -183,9 +184,63 @@ let
     echo "Done"
 
     mv c.img $out
-  '')) baseImage installCommands;
+  '')) baseImage offlineInstallCommands;
+
+  finalInstallScript = pkgs.writeScript "internet-install-script" (
+    let
+      finalImageName = lib.concatMapStringsSep "-" (v: v.name) internetInstallCommands;
+      scripts = lib.concatMapStringsSep "\n" (v:
+        let script = pkgs.writeScript "${v.name}-script" v.script;
+        in ''
+          echo "Executing internet stage: ${v.name}"
+          ${script}
+        ''
+      ) internetInstallCommands;
+      qemuParams = utils.mkQemuFlags ([
+        "-display none"
+        # Output image
+        "-drive"
+        "file=c.img,index=0,media=disk,if=virtio,cache=unsafe"
+        # Network - enable SSH forwarding
+        "-netdev user,id=n1,net=192.168.1.0/24,restrict=off,hostfwd=tcp::2022-:22"
+      ]);
+
+    in ''
+      #!${pkgs.runtimeShell}
+      set -euxo pipefail
+      export PATH=${lib.makeBinPath (with utils; [qemu win-wait win-exec win-put])}:$PATH
+
+      ${utils.tpmStartCommands}
+
+      # Create an image referencing the previous image in the chain
+      qemu-img create -F qcow2 -f qcow2 -b ${finalOfflineImage} c.img
+
+      set -m
+      qemu-system-x86_64 ${lib.concatStringsSep " " qemuParams} &
+
+      win-wait
+
+      echo "Executing script to build layer..."
+      ${scripts}
+      echo "Layer script done"
+
+      echo "Shutting down..."
+      win-exec 'shutdown /s'
+      echo "Waiting for VM to terminate..."
+      fg
+      echo "Done"
+
+      mv c.img "RESTRICTDIST-${finalImageName}.img"
+      echo "Final image: RESTRICTDIST-${finalImageName}.img"
+    ''
+  );
 
 in
 
 # impureMode is meant for debugging the base image, not the full incremental build process
-if !(impureMode) then finalImage else assert installCommands == []; installScript
+if !(impureMode)
+then
+  # If no internet install commands exist, we can return the finalOfflineImage directly
+  if internetInstallCommands == [] then finalOfflineImage else finalInstallScript
+else
+  assert offlineInstallCommands == []; installScript

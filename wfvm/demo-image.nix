@@ -48,7 +48,7 @@ wfvm.makeWindowsImage {
   # administratorPassword = "12345";
 
   # Imperative installation commands, to be installed incrementally
-  installCommands =
+  offlineInstallCommands =
     if impureMode
     then []
     else with wfvm.layers; [
