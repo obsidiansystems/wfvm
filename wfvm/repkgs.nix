@@ -14,7 +14,9 @@ let
     optionals = cond: xs: if cond then xs else [ ];
     optionalString = cond: s: if cond then s else "";
     concatStrings = concatStringsSep "";
-    concatMapStringsSep = sep: f: xs: concatStringsSep sep (map f xs);
+    concatMapStringsSep =
+      sep: f: xs:
+      concatStringsSep sep (map f xs);
     mapAttrsToList = f: attrs: map (n: f n attrs.${n}) (builtins.attrNames attrs);
     makeBinPath = ps: concatMapStringsSep ":" (p: "${p}/bin") ps;
     flatten = x: if builtins.isList x then builtins.concatMap flatten x else [ x ];
@@ -110,7 +112,9 @@ let
           ''
             echo ${
               builtins.toJSON (
-                a.message or "add ${a.name}${if a ? url then " (from ${a.url})" else ""} to the store with nix-store --add-fixed"
+                a.message or "add ${a.name}${
+                  if a ? url then " (from ${a.url})" else ""
+                } to the store with nix-store --add-fixed"
               )
             } >&2
             exit 1
