@@ -37,6 +37,15 @@ let
     r.xz
   ];
 
+  # The one stdenv shell function WFVM's scripts use: a store path's name without its hash.
+  # And errexit in command substitutions too, so that a missing one fails the build rather
+  # than substituting nothing
+  prelude = ''
+    set -euo pipefail
+    shopt -s inherit_errexit
+    stripHash() { local b; b=$(basename "$1"); echo "''${b:33}"; }
+  '';
+
   # nixpkgs' runCommand: `script` is bash, with `buildInputs` and `nativeBuildInputs` on PATH
   # and the rest of `env` in the environment. The script goes in the environment too, not
   # builtins.toFile, as it names other store paths
@@ -52,8 +61,9 @@ let
         builder = "${r.bash}/bin/bash";
         args = [
           "-c"
-          ''set -euo pipefail; eval "$buildCommand"''
+          ''eval "$prelude"; eval "$buildCommand"''
         ];
+        inherit prelude;
         buildCommand = script;
         PATH = lib.makeBinPath (baseTools ++ env.buildInputs or [ ] ++ env.nativeBuildInputs or [ ]);
       }
