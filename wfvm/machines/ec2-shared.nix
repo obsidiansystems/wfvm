@@ -14,5 +14,7 @@ wfvm.inSitu {
   layers = [
     # what repkgs needs of Nix
     (wfvm.layers.nix-conf "experimental-features = nix-command ca-derivations dynamic-derivations recursive-nix")
+    # claude, git's tools and the release Nix were put here by hand
+    (wfvm.layers.user-path [ "%USERPROFILE%\\.local\\bin" ])
   ];
 }
