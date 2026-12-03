@@ -25,7 +25,10 @@ let
       mkdir -p "$WFVM_DIR"
       win-put() { echo "win-put $1 -> $2"; cp -r "$1" "$WFVM_DIR/$2"; }
       win-get() { echo "win-get $1"; cp -r "$WFVM_DIR/$1" .; }
-      win-exec() { (cd "$WFVM_DIR" && cmd.exe /c "$1"); }
+      # via a .cmd file: cmd's own command line quoting would mangle the command
+      win-exec() {
+        (cd "$WFVM_DIR" && printf '@echo off\r\n%s\r\nexit /b %%errorlevel%%\r\n' "$1" > .wfvm-exec.cmd && cmd.exe /c .wfvm-exec.cmd)
+      }
       win-wait() { :; }
     ''
     + lib.concatMapStringsSep "\n" (s: ''
