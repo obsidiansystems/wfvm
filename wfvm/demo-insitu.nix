@@ -1,5 +1,5 @@
 # inSitu on the Windows machine this is built on: one harmless layer, writing into
-# %USERPROFILE%\\wfvm-insitu only. On Windows:
+# %USERPROFILE%\wfvm-insitu only. On Windows:
 #   nix-build wfvm/demo-insitu.nix --arg repkgs <a repkgs checkout>, then <out>\bin\wfvm-activate.cmd
 { repkgs }:
 let
