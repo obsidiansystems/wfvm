@@ -6,7 +6,18 @@
   system ? builtins.currentSystem,
 }:
 let
+  # Windows mode: building on a Windows machine itself, for configuring it in situ. repkgs has
+  # no package set for a Windows build machine yet, so its builders run the Windows seed's
+  # busybox-w32, and there are no packages, just the builders and lib
+  windows = builtins.match ".*-windows" system != null;
+  # paths, not strings: no copy of repkgs, and a Windows store path string will not import
+  seed =
+    ((import (repkgs + "/nix/sources.nix") { unpacker = null; }) (
+      repkgs + "/pkgs/se/seed/sources.toml"
+    )).fetch
+      system;
   r = import repkgs { inherit system; };
+  shell = if windows then "${seed}/bin/sh.exe" else "${r.bash}/bin/bash";
 
   lib = rec {
     inherit (builtins) concatStringsSep;
@@ -18,7 +29,7 @@ let
       sep: f: xs:
       concatStringsSep sep (map f xs);
     mapAttrsToList = f: attrs: map (n: f n attrs.${n}) (builtins.attrNames attrs);
-    makeBinPath = ps: concatMapStringsSep ":" (p: "${p}/bin") ps;
+    makeBinPath = ps: concatMapStringsSep (if windows then ";" else ":") (p: "${p}/bin") ps;
     flatten = x: if builtins.isList x then builtins.concatMap flatten x else [ x ];
     unique = builtins.foldl' (acc: x: if builtins.elem x acc then acc else acc ++ [ x ]) [ ];
     strings = { inherit concatStringsSep; };
@@ -26,25 +37,37 @@ let
   };
 
   # what nixpkgs' stdenv puts on PATH for a runCommand script
-  baseTools = [
-    r.bash
-    r.coreutils
-    r.findutils
-    r.diffutils
-    r.sed
-    r.grep
-    r.gawk
-    r.xz
-  ];
+  baseTools =
+    if windows then
+      [ seed ]
+    else
+      [
+        r.bash
+        r.coreutils
+        r.findutils
+        r.diffutils
+        r.sed
+        r.grep
+        r.gawk
+        r.xz
+      ];
 
   # The one stdenv shell function WFVM's scripts use: a store path's name without its hash.
   # And errexit in command substitutions too, so that a missing one fails the build rather
   # than substituting nothing
-  prelude = ''
-    set -euo pipefail
-    shopt -s inherit_errexit
-    stripHash() { local b; b=$(basename "$1"); echo "''${b:33}"; }
-  '';
+  prelude =
+    if windows then
+      # busybox ash: no shopt, no ${b:33}
+      ''
+        set -euo pipefail
+        stripHash() { basename "$1" | cut -c34-; }
+      ''
+    else
+      ''
+        set -euo pipefail
+        shopt -s inherit_errexit
+        stripHash() { local b; b=$(basename "$1"); echo "''${b:33}"; }
+      '';
 
   # nixpkgs' runCommand: `script` is bash, with `buildInputs` and `nativeBuildInputs` on PATH
   # and the rest of `env` in the environment. The script goes in the environment too, not
@@ -58,7 +81,7 @@ let
       ]
       // {
         inherit name system;
-        builder = "${r.bash}/bin/bash";
+        builder = shell;
         args = [
           "-c"
           ''eval "$prelude"; eval "$buildCommand"''
@@ -84,7 +107,7 @@ let
     name: text:
     runCommand name { inherit text; } ''
       mkdir -p $out/bin
-      printf '#!%s\n%s' ${r.bash}/bin/bash "$text" > $out/bin/${name}
+      printf '#!%s\n%s' ${shell} "$text" > $out/bin/${name}
       chmod +x $out/bin/${name}
     '';
 
@@ -116,7 +139,7 @@ let
       {
         inherit system;
         name = a.name;
-        builder = "${r.bash}/bin/bash";
+        builder = shell;
         args = [
           "-c"
           ''
@@ -210,7 +233,7 @@ let
       go
       libxml2
       ;
-    runtimeShell = "${r.bash}/bin/bash";
+    runtimeShell = shell;
     callPackage = f: args: import f ({ inherit pkgs; } // args);
     cdrkit = throw "WFVM on repkgs: cdrkit is not packaged, so no legacy BIOS installs (efi = false)";
     expect = throw "WFVM on repkgs: expect is not packaged, so no MSYS2 layer";
