@@ -132,6 +132,19 @@ in
   };
   # Disable automatic power management which causes the machine to go
   # into standby after periods without mouse wiggling.
+  # Nix's configuration for the user the layers run as: %APPDATA%\nix\config\nix.conf, where Nix
+  # on Windows reads it
+  nix-conf = text: {
+    name = "nix-conf";
+    script = ''
+      cat > nix.conf <<'EOF'
+      ${text}
+      EOF
+      win-put nix.conf .
+      win-exec 'if not exist "%APPDATA%\nix\config" mkdir "%APPDATA%\nix\config"'
+      win-exec 'copy /y nix.conf "%APPDATA%\nix\config\nix.conf"'
+    '';
+  };
   disable-autosleep = {
     name = "disable-autosleep";
     script = ''
