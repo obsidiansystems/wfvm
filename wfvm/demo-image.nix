@@ -1,4 +1,5 @@
-{ pkgs ? import <nixpkgs> {}
+{ repkgs
+, system ? builtins.currentSystem
 # Whether to generate just a script to start and debug the windows installation
 , impureMode ? false
 # Flake input `self`
@@ -6,10 +7,11 @@
 }:
 
 let
+  pkgs = import ./repkgs.nix { inherit repkgs system; };
   wfvm =
     if self == null
     # nix-build
-    then (import ./default.nix { inherit pkgs; })
+    then (import ./lib.nix { inherit pkgs; })
     # built from flake.nix
     else self.lib;
 in

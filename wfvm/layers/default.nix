@@ -1,6 +1,6 @@
 { pkgs }:
 let
-  wfvm = import ../. { inherit pkgs; };
+  wfvm = import ../lib.nix { inherit pkgs; };
 in
 {
   anaconda3 = {

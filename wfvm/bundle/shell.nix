@@ -1,13 +1,8 @@
-{ pkgs ? import <nixpkgs> {} }:
+{ repkgs }:
 
-pkgs.mkShell {
-
-  buildInputs = [
-    pkgs.go
-  ];
-
+(import repkgs { }).mkShell {
+  packages = [ (import repkgs { }).go ];
   shellHook = ''
     unset GOPATH
   '';
-
 }

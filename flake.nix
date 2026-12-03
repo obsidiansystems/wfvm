@@ -2,24 +2,24 @@
   description = "WFVM: Windows Functional Virtual Machine";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-23.11";
+    # its packages, and what WFVM needs of them, are on this branch for now
+    repkgs = {
+      url = "github:obsidiansystems/repkgs/windows-slop-fixes";
+      flake = false;
+    };
   };
 
-  outputs = { self, nixpkgs }:
+  outputs = { self, repkgs }:
     let
       # only x64 is supported
       system = "x86_64-linux";
 
-      pkgs = nixpkgs.legacyPackages.${system};
-
     in rec {
-      lib = import ./wfvm {
-        inherit pkgs;
-      };
+      lib = import ./wfvm { inherit repkgs system; };
 
       packages.${system} = rec {
         demoImage = import ./wfvm/demo-image.nix {
-          inherit pkgs self;
+          inherit repkgs system self;
         };
 
         default = lib.utils.wfvm-run {

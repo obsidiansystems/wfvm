@@ -1,9 +1,8 @@
-{ pkgs }:
-
+# WFVM, built from repkgs (https://github.com/repkgs-org/repkgs): a Windows image in a fresh VM
+# (makeWindowsImage) or the Windows machine Nix runs on configured in situ (inSitu). The rest of
+# WFVM takes the nixpkgs-shaped `pkgs` repkgs.nix makes from repkgs.
 {
-  makeWindowsImage = attrs: import ./win.nix ({ inherit pkgs; } // attrs);
-  layers = import ./layers { inherit pkgs; };
-  utils = import ./utils.nix { inherit pkgs; };
-  # configure the Windows machine this runs on, from inside it (insitu.nix)
-  inSitu = attrs: import ./insitu.nix ({ inherit pkgs; } // attrs);
-}
+  repkgs,
+  system ? builtins.currentSystem,
+}:
+import ./lib.nix { pkgs = import ./repkgs.nix { inherit repkgs system; }; }
