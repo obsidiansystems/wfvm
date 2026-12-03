@@ -135,12 +135,13 @@ in
   };
   # Nix's configuration for the user the layers run as: %APPDATA%\nix\config\nix.conf, where Nix
   # on Windows reads it
+  # The text goes through the store rather than a heredoc in the script: spliced into this
+  # indented string, a multi-line text left the closing EOF indented, so the heredoc never ended
+  # and swallowed the rest of the layer, which then did nothing and succeeded
   nix-conf = text: {
     name = "nix-conf";
     script = ''
-      cat > nix.conf <<'EOF'
-      ${text}
-      EOF
+      cp ${builtins.toFile "nix.conf" text} nix.conf
       win-put nix.conf .
       win-exec 'if not exist "%APPDATA%\nix\config" mkdir "%APPDATA%\nix\config"'
       win-exec 'copy /y nix.conf "%APPDATA%\nix\config\nix.conf"'
