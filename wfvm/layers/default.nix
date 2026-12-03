@@ -141,7 +141,7 @@ in
   nix-conf = text: {
     name = "nix-conf";
     script = ''
-      cp ${builtins.toFile "nix.conf" text} nix.conf
+      cp '${builtins.toFile "nix.conf" text}' nix.conf
       win-put nix.conf .
       win-exec 'if not exist "%APPDATA%\nix\config" mkdir "%APPDATA%\nix\config"'
       win-exec 'copy /y nix.conf "%APPDATA%\nix\config\nix.conf"'
