@@ -10,8 +10,9 @@
 {
   pkgs,
   layers,
-  # where win-put puts and win-exec runs, as the VM user's home is over ssh
-  dir ? "$USERPROFILE/wfvm",
+  # where win-put puts and win-exec runs, as the VM user's home is over ssh. Not the WFVM
+  # checkout people keep at %USERPROFILE%\wfvm
+  dir ? "$USERPROFILE/.wfvm",
 }:
 let
   inherit (pkgs) lib;
