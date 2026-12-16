@@ -406,10 +406,22 @@ rec {
       stopSystem = ''
         win-exec 'powershell -NoProfile -Command "Stop-Service sshd -ErrorAction SilentlyContinue; Set-Service sshd -StartupType Disabled"'
       '';
+      # Windows' own rule lets in its own sshd.exe only, by program: ours gets a rule of its own,
+      # for this port and this program (the real one the service runs), replaced on each apply
+      firewall = builtins.toFile "sshd-firewall.ps1" ''
+        param($Port, $Program)
+        Remove-NetFirewallRule -Name wfvm-sshd -ErrorAction SilentlyContinue
+        New-NetFirewallRule -Name wfvm-sshd -DisplayName "WFVM sshd" -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -Program $Program | Out-Null
+      '';
+      allow = ''
+        cp '${firewall}' sshd-firewall.ps1
+        win-put sshd-firewall.ps1 .
+        win-exec 'powershell -NoProfile -ExecutionPolicy Bypass -File sshd-firewall.ps1 ${toString port} "${pkgs.win32-openssh}\bin\.real\sshd.exe"'
+      '';
     in
     {
       name = "sshd";
-      script = pkgs.lib.optionalString replaceSystem stopSystem + daemon.script;
+      script = pkgs.lib.optionalString replaceSystem stopSystem + allow + daemon.script;
     };
   # Microsoft Defender's real-time protection, on or off as given: it scans every file a build
   # writes and every program a build starts, which slows Nix builds on Windows severalfold, so a
