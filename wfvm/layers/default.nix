@@ -410,8 +410,9 @@ rec {
       # for this port and this program (the real one the service runs), replaced on each apply
       firewall = builtins.toFile "sshd-firewall.ps1" ''
         param($Port, $Program)
+        $ErrorActionPreference = "Stop"
         Remove-NetFirewallRule -Name wfvm-sshd -ErrorAction SilentlyContinue
-        New-NetFirewallRule -Name wfvm-sshd -DisplayName "WFVM sshd" -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -Program $Program | Out-Null
+        New-NetFirewallRule -Name wfvm-sshd -DisplayName "WFVM sshd" -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -Program $Program.Replace("/", "\") | Out-Null
       '';
       allow = ''
         cp '${firewall}' sshd-firewall.ps1
