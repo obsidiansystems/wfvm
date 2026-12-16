@@ -493,6 +493,22 @@ rec {
       name = "sshd";
       script = allow + daemon.script;
     };
+  # User Account Control's policy, as DWORD values under
+  # HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System: e.g.
+  # `{ ConsentPromptBehaviorAdmin = 0; }` to elevate administrators without a prompt (sudo's
+  # NOPASSWD), `{ LocalAccountTokenFilterPolicy = 0; }` to filter local administrators' tokens at
+  # network logons. Each one given is set; those not given are left as they are
+  uac =
+    values:
+    let
+      set =
+        name: value:
+        "win-exec 'reg add \"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\" /v ${name} /t REG_DWORD /d ${toString value} /f'\n";
+    in
+    {
+      name = "uac";
+      script = pkgs.lib.concatStrings (pkgs.lib.mapAttrsToList set values);
+    };
   # Microsoft Defender's real-time protection, on or off as given: it scans every file a build
   # writes and every program a build starts, which slows Nix builds on Windows severalfold, so a
   # build machine may want it off. Set either way, so a config turns it back on by saying so
