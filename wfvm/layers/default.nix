@@ -357,6 +357,42 @@ rec {
         win-exec 'powershell -NoProfile -ExecutionPolicy Bypass -File admin-keys.ps1 administrators_authorized_keys'
       '';
     };
+  # Local accounts: `{ <name> = { admin = true; keys = [ <public key line> ]; }; }`. Each is
+  # created if missing (no password: they log in by key) and put in Administrators; the
+  # administrators' keys, together, are `admin-keys`. Accounts not listed are left alone, not
+  # removed. Only administrators for now: a non-administrator's keys belong in a profile that
+  # Windows creates at first logon, which wants sshd_config's help first
+  users =
+    accounts:
+    let
+      names = builtins.attrNames accounts;
+      admins = builtins.filter (n: accounts.${n}.admin or false) names;
+      ensure = builtins.toFile "user.ps1" ''
+        param($Name)
+        $ErrorActionPreference = "Stop"
+        if (-not (Get-LocalUser -Name $Name -ErrorAction SilentlyContinue)) {
+          New-LocalUser -Name $Name -NoPassword -AccountNeverExpires | Out-Null
+        }
+        if (-not (Get-LocalGroupMember -Group Administrators | Where-Object { $_.Name -like "*\$Name" })) {
+          Add-LocalGroupMember -Group Administrators -Member $Name
+        }
+      '';
+      account = n: ''
+        win-exec 'powershell -NoProfile -ExecutionPolicy Bypass -File user.ps1 "${n}"'
+      '';
+      keys = admin-keys (builtins.concatMap (n: accounts.${n}.keys or [ ]) admins);
+    in
+    assert builtins.all (n: accounts.${n}.admin or false) names;
+    {
+      name = "users";
+      script =
+        ''
+          cp '${ensure}' user.ps1
+          win-put user.ps1 .
+        ''
+        + pkgs.lib.concatStrings (map account names)
+        + keys.script;
+    };
   # jigd, the compile cache that repkgs' jig (the `cc` of every package) talks to, at the
   # socket jig looks for next to the store, its cache under ProgramData
   jigd = service {
