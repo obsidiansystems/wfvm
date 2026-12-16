@@ -133,8 +133,8 @@ rec {
       win-exec "netsh advfirewall set allprofiles state off"
     '';
   };
-  # Nix's configuration for the user the layers run as: %APPDATA%\nix\config\nix.conf, where Nix
-  # on Windows reads it
+  # Nix's configuration for the whole machine: %ProgramData%\nix\conf\nix.conf, which Nix on
+  # Windows reads for every user and for services running as SYSTEM, like the Nix daemon
   # The text goes through the store rather than a heredoc in the script: spliced into this
   # indented string, a multi-line text left the closing EOF indented, so the heredoc never ended
   # and swallowed the rest of the layer, which then did nothing and succeeded
@@ -143,8 +143,8 @@ rec {
     script = ''
       cp '${builtins.toFile "nix.conf" text}' nix.conf
       win-put nix.conf .
-      win-exec 'if not exist "%APPDATA%\nix\config" mkdir "%APPDATA%\nix\config"'
-      win-exec 'copy /y nix.conf "%APPDATA%\nix\config\nix.conf"'
+      win-exec 'if not exist "%ProgramData%\nix\conf" mkdir "%ProgramData%\nix\conf"'
+      win-exec 'copy /y nix.conf "%ProgramData%\nix\conf\nix.conf"'
     '';
   };
   # Prepend directories to the user's PATH, those not on it yet, so applying it again changes
