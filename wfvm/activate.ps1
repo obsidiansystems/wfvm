@@ -1,0 +1,313 @@
+# WFVM's activation (system.nix): converges this machine to the description beside this script
+# (config.json), removing what the previous generation's description had and this one's does
+# not, of what WFVM manages. Windows PowerShell 5.1, which every Windows has.
+param([switch]$DryRun, [string]$From)
+$ErrorActionPreference = "Stop"
+
+$Out = (Get-Content -Raw -LiteralPath "$PSScriptRoot\out").Trim()
+$WfvmProfile = "$env:ProgramData\nix\var\nix\profiles\wfvm"
+$New = Get-Content -Raw -LiteralPath "$PSScriptRoot\config.json" | ConvertFrom-Json
+$OldFile = if ($From) { "$From\share\wfvm\config.json" } else { "$WfvmProfile\share\wfvm\config.json" }
+$Old = $null
+if (Test-Path -LiteralPath $OldFile) {
+  $Old = Get-Content -Raw -LiteralPath $OldFile | ConvertFrom-Json
+} else {
+  Write-Output "no previous generation ($OldFile): nothing will be removed"
+}
+if ($DryRun) { Write-Output "dry run: nothing is changed" }
+
+# Every change goes through here, so a dry run only says what it would do
+function Act($ActWhat, [scriptblock]$ActDo) {
+  if ($DryRun) { Write-Output "would $ActWhat" } else { Write-Output $ActWhat; & $ActDo }
+}
+function Check($what) { if ($LASTEXITCODE) { throw "$what exited with $LASTEXITCODE" } }
+function Names($o) { if ($null -eq $o) { @() } else { @($o.PSObject.Properties | ForEach-Object { $_.Name }) } }
+function Field($o, $name) { if ($null -eq $o) { $null } else { $o.$name } }
+
+# A directory as Windows would compare it: variables expanded (a user's own as theirs), full,
+# no trailing backslash. -eq and -contains ignore case, as Windows does
+function Norm($d, $UserHome) {
+  if ($UserHome) { $d = $d -ireplace '%USERPROFILE%', $UserHome -ireplace '%LOCALAPPDATA%', "$UserHome\AppData\Local" }
+  $d = [Environment]::ExpandEnvironmentVariables($d)
+  try { $d = [IO.Path]::GetFullPath($d) } catch { }
+  $d.TrimEnd('\')
+}
+
+# The PATH in the Environment key `$key`: `$want` leading it, those of `$was` (what the previous
+# generation put there) no longer wanted taken off, everything else kept in its order
+function ConvergePath($key, $label, $want, $was, $UserHome) {
+  $cur = ""
+  if (Test-Path -LiteralPath $key) { $cur = (Get-Item -LiteralPath $key).GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
+  $path = @($cur -split ';' | Where-Object { $_ })
+  $wantN = @($want | ForEach-Object { Norm $_ $UserHome })
+  $drop = @($was | ForEach-Object { Norm $_ $UserHome } | Where-Object { $wantN -notcontains $_ })
+  $haveN = @($path | ForEach-Object { Norm $_ $UserHome })
+  $add = @()
+  foreach ($w in $want) {
+    $n = Norm $w $UserHome
+    if ($haveN -notcontains $n -and @($add | ForEach-Object { Norm $_ $UserHome }) -notcontains $n) {
+      if ($UserHome) { $w = $w -ireplace '%USERPROFILE%', $UserHome -ireplace '%LOCALAPPDATA%', "$UserHome\AppData\Local" }
+      $add += $w
+    }
+  }
+  $gone = @($path | Where-Object { $drop -contains (Norm $_ $UserHome) })
+  $kept = @($path | Where-Object { $drop -notcontains (Norm $_ $UserHome) })
+  if ($add.Count -eq 0 -and $gone.Count -eq 0) { return }
+  $value = (@($add) + $kept) -join ';'
+  Act "$label PATH: put on $($add -join ';'), take off $($gone -join ';')" {
+    if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key | Out-Null }
+    New-ItemProperty -LiteralPath $key -Name Path -PropertyType ExpandString -Value $value -Force | Out-Null
+  }
+}
+
+# A link's target, followed through the generation link to the store
+function LinkTarget($p) {
+  for ($i = 0; $i -lt 4; $i++) {
+    $it = Get-Item -LiteralPath $p -ErrorAction SilentlyContinue
+    if (-not $it -or -not $it.LinkType) { break }
+    $t = @($it.Target)[0]
+    if (-not [IO.Path]::IsPathRooted($t)) { $t = Join-Path (Split-Path $p) $t }
+    $p = $t
+  }
+  $p.Replace('/', '\').TrimEnd('\')
+}
+
+# The Nix profile `$p` at `$target`, as a new generation, unless it is there already
+function SetProfile($p, $target) {
+  if ((LinkTarget $p) -eq $target.Replace('/', '\').TrimEnd('\')) { return }
+  Act "set profile $p to $target" {
+    $dir = Split-Path $p
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+    & $New.nixEnv -p $p --set $target
+    Check "nix-env -p $p --set"
+  }
+}
+
+# Runs `$body` with the Environment key of user `$name` and their home, loading their hive if
+# they are not logged on; nothing if Windows has not made their profile yet (first logon)
+function WithUser($name, [scriptblock]$body) {
+  try {
+    $sid = (New-Object Security.Principal.NTAccount($name)).Translate([Security.Principal.SecurityIdentifier]).Value
+  } catch {
+    Write-Output "user ${name}: no account (yet), so nothing of theirs"
+    return
+  }
+  $UserHome = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -ErrorAction SilentlyContinue).ProfileImagePath
+  if (-not $UserHome -or -not (Test-Path -LiteralPath "$UserHome\NTUSER.DAT")) {
+    Write-Output "user ${name}: no profile until their first logon, so nothing of theirs yet"
+    return
+  }
+  if (Test-Path -LiteralPath "Registry::HKEY_USERS\$sid") {
+    & $body "Registry::HKEY_USERS\$sid\Environment" $UserHome
+  } else {
+    reg.exe load "HKU\wfvm-$name" "$UserHome\NTUSER.DAT" | Out-Null
+    Check "reg load of ${name}'s hive"
+    try {
+      & $body "Registry::HKEY_USERS\wfvm-$name\Environment" $UserHome
+    } finally {
+      [gc]::Collect()
+      [gc]::WaitForPendingFinalizers()
+      reg.exe unload "HKU\wfvm-$name" | Out-Null
+    }
+  }
+}
+
+# --- 1. what the new description no longer has, of the services and firewall rules ---------------
+# first, so a renamed one never finds the old one holding what it wants (a port)
+
+foreach ($name in Names $Old.services) {
+  if ((Names $New.services) -contains $name) { continue }
+  $svc = "wfvm-$name"
+  if (-not (Get-Service $svc -ErrorAction SilentlyContinue)) { continue }
+  Act "remove service $svc" {
+    Stop-Service $svc -Force -ErrorAction SilentlyContinue
+    sc.exe delete $svc | Out-Null
+    Check "sc.exe delete $svc"
+  }
+}
+foreach ($name in Names $Old.firewall) {
+  if ((Names $New.firewall) -contains $name) { continue }
+  if (-not (Get-NetFirewallRule -Name "wfvm-$name" -ErrorAction SilentlyContinue)) { continue }
+  Act "remove firewall rule wfvm-$name" { Remove-NetFirewallRule -Name "wfvm-$name" }
+}
+
+# --- 2. the new generation --------------------------------------------------------------------------
+# before converging, so that if converging fails, the profile already records what it may have made
+
+SetProfile $WfvmProfile $Out
+
+# --- 3. everything declared ---------------------------------------------------------------------------
+
+# Nix's configuration for the whole machine, read by every user and by services as SYSTEM
+if ($null -ne $New.nixConf) {
+  $conf = "$env:ProgramData\nix\conf\nix.conf"
+  $cur = if (Test-Path -LiteralPath $conf) { [IO.File]::ReadAllText($conf) } else { $null }
+  if ($cur -cne $New.nixConf) {
+    Act "write $conf" {
+      New-Item -ItemType Directory -Force -Path (Split-Path $conf) | Out-Null
+      [IO.File]::WriteAllText($conf, $New.nixConf)
+    }
+  }
+}
+
+foreach ($key in Names $New.registry) {
+  $values = $New.registry.$key
+  foreach ($v in Names $values) {
+    $want = $values.$v
+    $type = if ($want -is [string]) { "String" } else { "DWord" }
+    $cur = (Get-ItemProperty -LiteralPath $key -Name $v -ErrorAction SilentlyContinue).$v
+    if ($null -ne $cur -and "$cur" -ceq "$want") { continue }
+    Act "set $key $v to $want" {
+      if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key -Force | Out-Null }
+      New-ItemProperty -LiteralPath $key -Name $v -PropertyType $type -Value $want -Force | Out-Null
+    }
+  }
+}
+foreach ($key in Names $Old.registry) {
+  foreach ($v in Names $Old.registry.$key) {
+    if ((Names (Field $New.registry $key)) -notcontains $v) { Write-Output "note: $key $v no longer declared, left as it is" }
+  }
+}
+
+if ($null -ne $New.defenderRealtime) {
+  $disable = -not $New.defenderRealtime
+  if ((Get-MpPreference).DisableRealtimeMonitoring -ne $disable) {
+    Act "turn Defender's real-time protection $(if ($disable) { 'off' } else { 'on' })" {
+      Set-MpPreference -DisableRealtimeMonitoring $disable
+    }
+  }
+} elseif ($Old -and $null -ne $Old.defenderRealtime) {
+  Write-Output "note: Defender's real-time protection no longer declared, left as it is"
+}
+
+# accounts: created and kept administrators; never removed nor demoted
+foreach ($name in Names $New.users) {
+  if (-not (Get-LocalUser -Name $name -ErrorAction SilentlyContinue)) {
+    Act "create account $name" { New-LocalUser -Name $name -NoPassword -AccountNeverExpires | Out-Null }
+  }
+  if ($New.users.$name.admin -and -not (Get-LocalGroupMember -Group Administrators | Where-Object { $_.Name -like "*\$name" })) {
+    Act "add $name to Administrators" { Add-LocalGroupMember -Group Administrators -Member $name }
+  }
+}
+foreach ($name in Names $Old.users) {
+  if ((Names $New.users) -notcontains $name) { Write-Output "note: user $name no longer declared: account and profile kept" }
+}
+
+# administrators_authorized_keys: OpenSSH reads it only when SYSTEM and Administrators alone may
+# write it. Replaced in one rename, as a wrong one locks everyone out
+if ($null -ne $New.adminKeys) {
+  $dest = "$env:ProgramData\ssh\administrators_authorized_keys"
+  $text = (@($New.adminKeys) -join "`r`n") + "`r`n"
+  $cur = if (Test-Path -LiteralPath $dest) { [IO.File]::ReadAllText($dest) } else { $null }
+  if ($cur -cne $text) {
+    Act "write $dest ($(@($New.adminKeys).Count) keys)" {
+      $tmp = "$dest.wfvm-new"
+      [IO.File]::WriteAllText($tmp, $text)
+      $acl = New-Object System.Security.AccessControl.FileSecurity
+      $acl.SetAccessRuleProtection($true, $false)
+      foreach ($who in "NT AUTHORITY\SYSTEM", "BUILTIN\Administrators") {
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($who, "FullControl", "Allow")))
+      }
+      Set-Acl -Path $tmp -AclObject $acl
+      Move-Item -Force $tmp $dest
+    }
+  }
+}
+
+SetProfile $New.systemProfile.path $New.systemProfile.env
+ConvergePath "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment" "machine" @($New.machinePath) @(Field $Old 'machinePath') $null
+
+# users' profiles and PATHs; a user no longer declared has what WFVM put on their PATH taken off
+$userNames = @(Names $New.users) + @(Names $Old.users | Where-Object { (Names $New.users) -notcontains $_ })
+foreach ($name in $userNames) {
+  $u = Field $New.users $name
+  $was = Field (Field $Old.users $name) 'path'
+  WithUser $name {
+    param($envKey, $UserHome)
+    if ($u -and $u.profile) { SetProfile "$UserHome\AppData\Local\nix\state\profile" $u.profile }
+    $want = if ($u) { @($u.path) } else { @() }
+    ConvergePath $envKey "${name}'s" $want @($was) $UserHome
+  }
+}
+
+# Windows' own services a WFVM one replaces: stopped and disabled before WFVM's start
+foreach ($name in @($New.disabledServices)) {
+  $s = Get-Service $name -ErrorAction SilentlyContinue
+  if ($s -and ($s.StartType -ne 'Disabled' -or $s.Status -ne 'Stopped')) {
+    Act "stop and disable service $name" {
+      Stop-Service $name -Force -ErrorAction SilentlyContinue
+      Set-Service $name -StartupType Disabled
+    }
+  }
+}
+foreach ($name in @(Field $Old 'disabledServices')) {
+  if ($name -and @($New.disabledServices) -notcontains $name) {
+    Write-Output "note: $name no longer in disabledServices, left disabled: Set-Service $name -StartupType Automatic; Start-Service $name"
+  }
+}
+
+foreach ($name in Names $New.firewall) {
+  $r = $New.firewall.$name
+  $desc = "WFVM: TCP $($r.port) for $($r.program)"
+  $have = Get-NetFirewallRule -Name "wfvm-$name" -ErrorAction SilentlyContinue
+  if ($have -and $have.Description -eq $desc) { continue }
+  Act "(re)create firewall rule wfvm-$name, $desc" {
+    Remove-NetFirewallRule -Name "wfvm-$name" -ErrorAction SilentlyContinue
+    $prog = @{}
+    if ($r.program) { $prog.Program = $r.program.Replace('/', '\') }
+    New-NetFirewallRule -Name "wfvm-$name" -DisplayName "WFVM $name" -Description $desc -Direction Inbound -Action Allow -Protocol TCP -LocalPort $r.port @prog | Out-Null
+  }
+}
+
+# Services, restarted only when what they run changes. A repkgs program with DLLs from other
+# packages is a launcher (`.<name>.launch` beside it) that starts the real one as a child, and a
+# child cannot talk to the Service Control Manager: the real program is registered instead, with
+# the launcher's PATH, ahead of the machine's, in the service's environment
+foreach ($name in Names $New.services) {
+  $s = $New.services.$name
+  $svc = "wfvm-$name"
+  $program = $s.program
+  $launchPath = $null
+  $launch = Join-Path (Split-Path $program) ("." + (Split-Path -Leaf $program) + ".launch")
+  if (Test-Path -LiteralPath $launch) {
+    $spec = Get-Content -Raw -LiteralPath $launch | ConvertFrom-Json
+    $root = Split-Path (Split-Path $program)
+    $store = Split-Path $root
+    $sub = { param($x) $x.Replace('{root}', $root).Replace('{store}', $store).Replace('/', '\') }
+    $program = & $sub $spec.program
+    $dirs = @($spec.env.PATH.prepend | ForEach-Object { & $sub $_ })
+    $launchPath = ($dirs -join ';') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
+  }
+  $binPath = (@($program) + @($s.args) | ForEach-Object { '"' + $_ + '"' }) -join ' '
+  $vars = @(Names $s.environment | ForEach-Object { "$_=" + [Environment]::ExpandEnvironmentVariables($s.environment.$_) })
+  if ($launchPath) { $vars = @("PATH=$launchPath") + $vars }
+  $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$svc"
+  $have = Get-Service $svc -ErrorAction SilentlyContinue
+  if ($have) {
+    $p = Get-ItemProperty -LiteralPath $key
+    $curVars = if ($p.Environment) { @($p.Environment) } else { @() }
+    if ($p.ImagePath -eq $binPath -and ($curVars -join "`n") -ceq ($vars -join "`n") -and $have.StartType -eq 'Automatic') {
+      if ($have.Status -ne 'Running') { Act "start service $svc" { Start-Service $svc } }
+      continue
+    }
+  }
+  Act "$(if ($have) { 'update and restart' } else { 'create and start' }) service $svc" {
+    if ($have) {
+      Stop-Service $svc -Force -ErrorAction SilentlyContinue
+      Set-ItemProperty -LiteralPath $key -Name ImagePath -Value $binPath
+      Set-Service $svc -StartupType Automatic
+    } else {
+      New-Service -Name $svc -BinaryPathName $binPath -StartupType Automatic | Out-Null
+    }
+    sc.exe failure $svc reset= 86400 actions= restart/5000/restart/5000/restart/5000 | Out-Null
+    Check "sc.exe failure $svc"
+    if ($vars) {
+      New-ItemProperty -LiteralPath $key -Name Environment -PropertyType MultiString -Value $vars -Force | Out-Null
+    } else {
+      Remove-ItemProperty -LiteralPath $key -Name Environment -ErrorAction SilentlyContinue
+    }
+    Start-Service $svc
+  }
+}
+
+Write-Output "$(if ($DryRun) { 'dry run done' } else { 'activated' }): $Out"
