@@ -441,11 +441,7 @@ rec {
   nix-daemon = service {
     name = "nix-daemon";
     program = "${pkgs.nix}\\bin\\nix.exe";
-    # the store itself, said outright: on Windows `auto` prefers a running daemon, which here
-    # would be this one
     args = [
-      "--store"
-      "local"
       "daemon"
       "--service"
     ];
