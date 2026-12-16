@@ -219,10 +219,26 @@ rec {
       envFile = pkgs.writeText "${name}-environment" (
         pkgs.lib.concatStrings (pkgs.lib.mapAttrsToList (k: v: "${k}=${v}\n") environment)
       );
+      # A repkgs program with DLLs from other packages is a launcher (`.<name>.launch` beside it)
+      # that starts the real one as a child, and a child cannot talk to the Service Control
+      # Manager: the real program is registered instead, with the launcher's PATH, ahead of the
+      # machine's, in the service's environment
       ps1 = builtins.toFile "service.ps1" ''
         param($Name, $BinPathFile, $EnvFile)
         $svc = "wfvm-$Name"
         $binPath = (Get-Content -Raw $BinPathFile).Trim()
+        $launchPath = $null
+        $program = ($binPath -split '"')[1]
+        $launch = Join-Path (Split-Path $program) ("." + (Split-Path -Leaf $program) + ".launch")
+        if (Test-Path -LiteralPath $launch) {
+          $spec = Get-Content -Raw -LiteralPath $launch | ConvertFrom-Json
+          $root = Split-Path (Split-Path $program)
+          $store = Split-Path $root
+          $sub = { param($s) $s.Replace('{root}', $root).Replace('{store}', $store).Replace('/', '\') }
+          $binPath = $binPath.Replace('"' + $program + '"', '"' + (& $sub $spec.program) + '"')
+          $dirs = @($spec.env.PATH.prepend | ForEach-Object { & $sub $_ })
+          $launchPath = ($dirs -join ';') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
+        }
         $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$svc"
         if (Get-Service $svc -ErrorAction SilentlyContinue) {
           Stop-Service $svc -Force -ErrorAction SilentlyContinue
@@ -234,6 +250,7 @@ rec {
         sc.exe failure $svc reset= 86400 actions= restart/5000/restart/5000/restart/5000 | Out-Null
         if ($LASTEXITCODE) { throw "sc.exe failure for $svc exited with $LASTEXITCODE" }
         $vars = @(Get-Content $EnvFile | Where-Object { $_ } | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) })
+        if ($launchPath) { $vars = @("PATH=$launchPath") + $vars }
         if ($vars) {
           New-ItemProperty -Path $key -Name Environment -PropertyType MultiString -Value $vars -Force | Out-Null
         } else {
