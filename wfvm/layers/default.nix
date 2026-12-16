@@ -199,6 +199,40 @@ rec {
         win-exec 'powershell -NoProfile -ExecutionPolicy Bypass -File boot-task.ps1 "${name}" "${cmd}"'
       '';
     };
+  # Packages for every user, as NixOS' environment.systemPackages: exactly these in the shared
+  # profile under Nix's state directory (one new generation per change, `--remove-all`), whose
+  # bin `machine-path` can put on everyone's PATH. Uses the Nix already on the machine
+  system-packages = packages: {
+    name = "system-packages";
+    script = ''
+      win-exec 'nix-env -p "%ProgramData%\nix\var\nix\profiles\default" --install --remove-all ${
+        pkgs.lib.concatMapStringsSep " " (p: ''"${p}"'') packages
+      }'
+    '';
+  };
+  # Prepend directories to the machine's PATH, as `user-path` does the user's: those not on it
+  # yet, so applying it again changes nothing. New logins and services see it, running sessions
+  # keep the environment they started with
+  machine-path = dirs: {
+    name = "machine-path";
+    script = ''
+      cp '${builtins.toFile "machine-path.ps1" ''
+        function Norm($d) {
+          $d = [Environment]::ExpandEnvironmentVariables($d)
+          try { $d = [IO.Path]::GetFullPath($d) } catch { }
+          $d.TrimEnd('\')
+        }
+        $path = @([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';' | Where-Object { $_ })
+        $have = @($path | ForEach-Object { Norm $_ })
+        $add = @($args | ForEach-Object { Norm $_ } | Where-Object { $have -notcontains $_ })
+        if ($add) { [Environment]::SetEnvironmentVariable('Path', (($add + $path) -join ';'), 'Machine') }
+      ''}' machine-path.ps1
+      win-put machine-path.ps1 .
+      win-exec 'powershell -NoProfile -ExecutionPolicy Bypass -File machine-path.ps1 ${
+        pkgs.lib.concatMapStringsSep " " (d: ''"${d}"'') dirs
+      }'
+    '';
+  };
   # The public keys that may log in over ssh as an administrator: Windows OpenSSH reads them for
   # the administrators group from administrators_authorized_keys, and only when SYSTEM and
   # Administrators alone may write it. With password logins off, a wrong file locks everyone
