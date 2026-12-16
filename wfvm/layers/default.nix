@@ -282,6 +282,8 @@ rec {
       dir,
       name,
       packages,
+      # a cmd condition each command runs under, e.g. `if exist "..."`
+      when ? "",
     }:
     let
       nix-env = ''"${pkgs.nix}\bin\nix-env.exe" -p "${dir}\${name}"'';
@@ -291,13 +293,13 @@ rec {
       # installed outranks the next (whose priority is the default, 5), so the first listed wins.
       # nix-env reads a negative priority as a flag, so 0 to 4: five packages at most
       rank = i: p: "${nix-env} --set-flag priority ${toString i} ${(builtins.parseDrvName p.name).name}";
-      steps = i: p: "win-exec '${install i p}'\nwin-exec '${rank i p}'\n";
+      steps = i: p: "win-exec '${when}${install i p}'\nwin-exec '${when}${rank i p}'\n";
       # nix-env locks the profile beside it, so its directory must exist first
       mkdir = ''
-        win-exec 'if not exist "${dir}" mkdir "${dir}"'
+        win-exec '${when}if not exist "${dir}" mkdir "${dir}"'
       '';
       empty = ''
-        win-exec '${nix-env} --uninstall "*"'
+        win-exec '${when}${nix-env} --uninstall "*"'
       '';
       fill = pkgs.lib.concatStrings (
         builtins.genList (i: steps i (builtins.elemAt packages i)) (builtins.length packages)
@@ -320,13 +322,17 @@ rec {
     };
   # A user's own packages, as NixOS' users.users.<name>.packages: their profile where Nix puts it
   # with `use-xdg-base-directories`. By user name, not %LOCALAPPDATA%, as layers may be applied
-  # by SYSTEM (through SSM, say)
+  # by SYSTEM (through SSM, say). Only once Windows has made the user's profile, at their first
+  # logon (its NTUSER.DAT): making C:\Users\<user> before that would have Windows put the real
+  # profile in C:\Users\<user>.<machine>. Until then nothing happens, and applying again later
+  # catches up
   user-packages =
     user: packages:
     profile-packages {
       layer = "user-packages-${user}";
       dir = ''C:\Users\${user}\AppData\Local\nix\state'';
       name = "profile";
+      when = ''if exist "C:\Users\${user}\NTUSER.DAT" '';
       inherit packages;
     };
   # Prepend directories to the machine's PATH, as `user-path` does the user's: those not on it
@@ -454,7 +460,7 @@ rec {
   disable-service = name: {
     name = "disable-service-${name}";
     script = ''
-      win-exec 'powershell -NoProfile -Command "Stop-Service ${name} -ErrorAction SilentlyContinue; Set-Service ${name} -StartupType Disabled"'
+      win-exec 'powershell -NoProfile -Command "if (Get-Service ${name} -ErrorAction SilentlyContinue) { Stop-Service ${name} -ErrorAction SilentlyContinue; Set-Service ${name} -StartupType Disabled }"'
     '';
   };
   # OpenSSH's sshd (Win32-OpenSSH, built by repkgs) as the service `wfvm-sshd`, using the
