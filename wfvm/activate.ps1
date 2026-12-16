@@ -54,7 +54,8 @@ function ConvergePath($key, $label, $want, $was, $UserHome) {
   $kept = @($path | Where-Object { $drop -notcontains (Norm $_ $UserHome) })
   if ($add.Count -eq 0 -and $gone.Count -eq 0) { return }
   $value = (@($add) + $kept) -join ';'
-  Act "$label PATH: put on $($add -join ';'), take off $($gone -join ';')" {
+  $change = @(@($add | ForEach-Object { "put $_ on" }) + @($gone | ForEach-Object { "take $_ off" })) -join ", "
+  Act "change the $label PATH: $change" {
     if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key | Out-Null }
     New-ItemProperty -LiteralPath $key -Name Path -PropertyType ExpandString -Value $value -Force | Out-Null
   }

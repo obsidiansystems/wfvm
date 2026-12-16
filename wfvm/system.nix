@@ -61,9 +61,9 @@ let
       ''
         mkdir -p $out
         for p in ${lib.concatMapStringsSep " " (p: "'${p}'") packages}; do
-          (cd "$p" && find . ! -path .) | while read -r f; do
+          (cd "$p" && find . ! -path . | sed "s|^\./||") | while read -r f; do
             case "$f" in
-              ./exports.json) ;;
+              exports.json) ;;
               *)
                 if [ -d "$p/$f" ] && [ ! -L "$p/$f" ]; then
                   mkdir -p "$out/$f"
