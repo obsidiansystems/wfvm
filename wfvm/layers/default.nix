@@ -199,6 +199,63 @@ rec {
         win-exec 'powershell -NoProfile -ExecutionPolicy Bypass -File boot-task.ps1 "${name}" "${cmd}"'
       '';
     };
+  # A Windows service `wfvm-<name>`, as SYSTEM, started at boot and restarted 5 s after it
+  # fails. `program` must speak to the Service Control Manager itself (like `nix daemon
+  # --service`); `args` follow it, and `environment` is added to the service's own. The command
+  # line and environment go through store files, so no quoting passes through sh, PowerShell and
+  # sc.exe. Applying it again updates the service and restarts it. A scheduled task of the same
+  # name, how `boot-task` ran it before, is removed, and its processes of `program` stopped
+  service =
+    {
+      name,
+      program,
+      args ? [ ],
+      environment ? { },
+    }:
+    let
+      quote = s: ''"${s}"'';
+      binPath = pkgs.writeText "${name}-binpath" (pkgs.lib.concatMapStringsSep " " quote ([ program ] ++ args));
+      # NAME=value lines; values may use %VAR% from the machine environment, expanded when applied
+      envFile = pkgs.writeText "${name}-environment" (
+        pkgs.lib.concatStrings (pkgs.lib.mapAttrsToList (k: v: "${k}=${v}\n") environment)
+      );
+      ps1 = builtins.toFile "service.ps1" ''
+        param($Name, $BinPathFile, $EnvFile)
+        $svc = "wfvm-$Name"
+        $binPath = (Get-Content -Raw $BinPathFile).Trim()
+        $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$svc"
+        if (Get-Service $svc -ErrorAction SilentlyContinue) {
+          Stop-Service $svc -Force -ErrorAction SilentlyContinue
+          Set-ItemProperty -Path $key -Name ImagePath -Value $binPath
+          Set-Service $svc -StartupType Automatic
+        } else {
+          New-Service -Name $svc -BinaryPathName $binPath -StartupType Automatic | Out-Null
+        }
+        sc.exe failure $svc reset= 86400 actions= restart/5000/restart/5000/restart/5000 | Out-Null
+        if ($LASTEXITCODE) { throw "sc.exe failure for $svc exited with $LASTEXITCODE" }
+        $vars = @(Get-Content $EnvFile | Where-Object { $_ } | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) })
+        if ($vars) {
+          New-ItemProperty -Path $key -Name Environment -PropertyType MultiString -Value $vars -Force | Out-Null
+        } else {
+          Remove-ItemProperty -Path $key -Name Environment -ErrorAction SilentlyContinue
+        }
+        if (Get-ScheduledTask -TaskName $svc -ErrorAction SilentlyContinue) {
+          Stop-ScheduledTask -TaskName $svc -ErrorAction SilentlyContinue
+          Unregister-ScheduledTask -TaskName $svc -Confirm:$false
+          $exe = [IO.Path]::GetFileName(($binPath -split '"')[1])
+          Get-CimInstance Win32_Process -Filter "Name = '$exe'" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+        }
+        Start-Service $svc
+      '';
+    in
+    {
+      name = "service-${name}";
+      script = ''
+        cp '${ps1}' service.ps1
+        win-put service.ps1 .
+        win-exec 'powershell -NoProfile -ExecutionPolicy Bypass -File service.ps1 "${name}" "${binPath}" "${envFile}"'
+      '';
+    };
   # Packages for every user, as NixOS' environment.systemPackages: exactly these in the shared
   # profile under Nix's state directory (one new generation per change, `--remove-all`), whose
   # bin `machine-path` can put on everyone's PATH. Uses the Nix already on the machine
@@ -268,13 +325,17 @@ rec {
     };
   # jigd, the compile cache that repkgs' jig (the `cc` of every package) talks to, at the
   # socket jig looks for next to the store, its cache under ProgramData
-  jigd = boot-task {
+  jigd = service {
     name = "jigd";
-    command = ''
-      set NIX_STORE_DIR=${builtins.storeDir}
-      set XDG_CACHE_HOME=%ProgramData%
-      "${pkgs.jigd}\bin\jigd.exe" "${builtins.storeDir}\..\var\nix\jigd\socket"
-    '';
+    program = "${pkgs.jigd}\\bin\\jigd.exe";
+    args = [
+      "--service"
+      "${builtins.storeDir}\\..\\var\\nix\\jigd\\socket"
+    ];
+    environment = {
+      NIX_STORE_DIR = builtins.storeDir;
+      XDG_CACHE_HOME = "%ProgramData%";
+    };
   };
   # Disable automatic power management which causes the machine to go
   # into standby after periods without mouse wiggling.
