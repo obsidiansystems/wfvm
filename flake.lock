@@ -3,15 +3,15 @@
     "repkgs": {
       "flake": false,
       "locked": {
-        "lastModified": 1797424582,
-        "narHash": "sha256-tfoM+XL/LIaANR3P7V6c9XuTqj+7y/3lJGvXVbZw6UI=",
-        "owner": "repkgs-org",
+        "lastModified": 1797435533,
+        "narHash": "sha256-PmZXHIUCFuWszgGi0jeu3eXvzXUcCY1veSQz6b/LMvM=",
+        "owner": "obsidiansystems",
         "repo": "repkgs",
-        "rev": "2a0d67199d518a1fd6a86d48729634ed4255a03d",
+        "rev": "8feabf758d7950dea172fc5b34556a4145987ac1",
         "type": "github"
       },
       "original": {
-        "owner": "repkgs-org",
+        "owner": "obsidiansystems",
         "ref": "windows-slop-fixes",
         "repo": "repkgs",
         "type": "github"

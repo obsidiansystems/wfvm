@@ -4,7 +4,7 @@
   inputs = {
     # its packages, and what WFVM needs of them, are on this branch for now
     repkgs = {
-      url = "github:repkgs-org/repkgs/windows-slop-fixes";
+      url = "github:obsidiansystems/repkgs/windows-slop-fixes";
       flake = false;
     };
   };
