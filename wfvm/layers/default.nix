@@ -199,6 +199,39 @@ rec {
         win-exec 'powershell -NoProfile -ExecutionPolicy Bypass -File boot-task.ps1 "${name}" "${cmd}"'
       '';
     };
+  # The public keys that may log in over ssh as an administrator: Windows OpenSSH reads them for
+  # the administrators group from administrators_authorized_keys, and only when SYSTEM and
+  # Administrators alone may write it. With password logins off, a wrong file locks everyone
+  # out, so an empty list is refused and the file is replaced in one rename
+  admin-keys =
+    keys:
+    assert keys != [ ];
+    let
+      file = builtins.toFile "administrators_authorized_keys" (builtins.concatStringsSep "\r\n" keys + "\r\n");
+      ps1 = builtins.toFile "admin-keys.ps1" ''
+        param($Keys)
+        $dest = "$env:ProgramData\ssh\administrators_authorized_keys"
+        $tmp = "$dest.wfvm-new"
+        Copy-Item -Force $Keys $tmp
+        $acl = New-Object System.Security.AccessControl.FileSecurity
+        $acl.SetAccessRuleProtection($true, $false)
+        foreach ($who in "NT AUTHORITY\SYSTEM", "BUILTIN\Administrators") {
+          $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($who, "FullControl", "Allow")))
+        }
+        Set-Acl -Path $tmp -AclObject $acl
+        Move-Item -Force $tmp $dest
+      '';
+    in
+    {
+      name = "admin-keys";
+      script = ''
+        cp '${ps1}' admin-keys.ps1
+        cp '${file}' administrators_authorized_keys
+        win-put admin-keys.ps1 .
+        win-put administrators_authorized_keys .
+        win-exec 'powershell -NoProfile -ExecutionPolicy Bypass -File admin-keys.ps1 administrators_authorized_keys'
+      '';
+    };
   # jigd, the compile cache that repkgs' jig (the `cc` of every package) talks to, at the
   # socket jig looks for next to the store, its cache under ProgramData
   jigd = boot-task {
