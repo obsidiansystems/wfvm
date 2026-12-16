@@ -274,9 +274,14 @@ rec {
     assert builtins.length packages <= 5;
     {
       name = "system-packages";
-      script = pkgs.lib.concatStrings (
-        builtins.genList (i: steps i (builtins.elemAt packages i)) (builtins.length packages)
-      );
+      # nix-env locks the profile beside it, so its directory must exist first
+      script =
+        ''
+          win-exec 'if not exist "%ProgramData%\nix\var\nix\profiles" mkdir "%ProgramData%\nix\var\nix\profiles"'
+        ''
+        + pkgs.lib.concatStrings (
+          builtins.genList (i: steps i (builtins.elemAt packages i)) (builtins.length packages)
+        );
     };
   # Prepend directories to the machine's PATH, as `user-path` does the user's: those not on it
   # yet, so applying it again changes nothing. New logins and services see it, running sessions
