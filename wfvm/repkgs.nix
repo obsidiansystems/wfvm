@@ -232,6 +232,7 @@ let
       wimlib
       go
       libxml2
+      jigd
       ;
     runtimeShell = shell;
     callPackage = f: args: import f ({ inherit pkgs; } // args);

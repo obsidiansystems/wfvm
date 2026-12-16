@@ -2,7 +2,7 @@
 let
   wfvm = import ../lib.nix { inherit pkgs; };
 in
-{
+rec {
   anaconda3 = {
     name = "Anaconda3";
     script =
@@ -169,6 +169,44 @@ in
       win-exec 'powershell -NoProfile -ExecutionPolicy Bypass -File user-path.ps1 ${
         pkgs.lib.concatMapStringsSep " " (d: ''"${d}"'') dirs
       }'
+    '';
+  };
+  # Run a command at every boot, as SYSTEM, restarted when it fails: a scheduled task, as plain
+  # programs cannot be services. `command` is the body of a .cmd file (env vars may be `set`
+  # first), kept in the store so no quoting passes through sh, PowerShell and cmd. Applying it
+  # again replaces the task and restarts it
+  boot-task =
+    { name, command }:
+    let
+      cmd = pkgs.writeText "${name}.cmd" ("@echo off\r\n" + command + "\r\n");
+      ps1 = builtins.toFile "boot-task.ps1" ''
+        param($Name, $Cmd)
+        $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\cmd.exe" -Argument "/c `"$Cmd`""
+        $trigger = New-ScheduledTaskTrigger -AtStartup
+        $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
+          -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+        Register-ScheduledTask -TaskName "wfvm-$Name" -Action $action -Trigger $trigger -Settings $settings `
+          -User SYSTEM -RunLevel Highest -Force | Out-Null
+        Stop-ScheduledTask -TaskName "wfvm-$Name" -ErrorAction SilentlyContinue
+        Start-ScheduledTask -TaskName "wfvm-$Name"
+      '';
+    in
+    {
+      name = "boot-task-${name}";
+      script = ''
+        cp '${ps1}' boot-task.ps1
+        win-put boot-task.ps1 .
+        win-exec 'powershell -NoProfile -ExecutionPolicy Bypass -File boot-task.ps1 "${name}" "${cmd}"'
+      '';
+    };
+  # jigd, the compile cache that repkgs' jig (the `cc` of every package) talks to, at the
+  # socket jig looks for next to the store, its cache under ProgramData
+  jigd = boot-task {
+    name = "jigd";
+    command = ''
+      set NIX_STORE_DIR=${builtins.storeDir}
+      set XDG_CACHE_HOME=%ProgramData%
+      "${pkgs.jigd}\bin\jigd.exe" "${builtins.storeDir}\..\var\nix\jigd\socket"
     '';
   };
   # Disable automatic power management which causes the machine to go
