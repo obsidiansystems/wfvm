@@ -257,16 +257,27 @@ rec {
       '';
     };
   # Packages for every user, as NixOS' environment.systemPackages: exactly these in the shared
-  # profile under Nix's state directory (one new generation per change, `--remove-all`), whose
+  # profile under Nix's state directory (`--remove-all`, then a generation per package), whose
   # bin `machine-path` can put on everyone's PATH. Uses the Nix already on the machine
-  system-packages = packages: {
-    name = "system-packages";
-    script = ''
-      win-exec 'nix-env -p "%ProgramData%\nix\var\nix\profiles\default" --install --remove-all ${
-        pkgs.lib.concatMapStringsSep " " (p: ''"${p}"'') packages
-      }'
-    '';
-  };
+  system-packages =
+    packages:
+    let
+      profile = ''"%ProgramData%\nix\var\nix\profiles\default"'';
+      # one at a time: the first replaces what the profile held, the rest add to it
+      install = i: p: "nix-env -p ${profile} --install" + pkgs.lib.optionalString (i == 0) " --remove-all" + " \"${p}\"";
+      # every repkgs package has a top-level exports.json, which collide in a profile: each one
+      # installed outranks the next (whose priority is the default, 5), so the first listed wins.
+      # nix-env reads a negative priority as a flag, so 0 to 4: five packages at most
+      rank = i: p: "nix-env -p ${profile} --set-flag priority ${toString i} ${(builtins.parseDrvName p.name).name}";
+      steps = i: p: "win-exec '${install i p}'\nwin-exec '${rank i p}'\n";
+    in
+    assert builtins.length packages <= 5;
+    {
+      name = "system-packages";
+      script = pkgs.lib.concatStrings (
+        builtins.genList (i: steps i (builtins.elemAt packages i)) (builtins.length packages)
+      );
+    };
   # Prepend directories to the machine's PATH, as `user-path` does the user's: those not on it
   # yet, so applying it again changes nothing. New logins and services see it, running sessions
   # keep the environment they started with
