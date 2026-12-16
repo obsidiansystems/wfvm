@@ -382,6 +382,21 @@ rec {
       "--service"
     ];
   };
+  # Microsoft Defender's real-time protection, on or off as given: it scans every file a build
+  # writes and every program a build starts, which slows Nix builds on Windows severalfold, so a
+  # build machine may want it off. Set either way, so a config turns it back on by saying so
+  # (removing the layer would leave it as it was)
+  defender-realtime =
+    enable:
+    let
+      disable = if enable then "$false" else "$true";
+    in
+    {
+      name = "defender-realtime";
+      script = ''
+        win-exec 'powershell -NoProfile -Command "Set-MpPreference -DisableRealtimeMonitoring ${disable}"'
+      '';
+    };
   # Disable automatic power management which causes the machine to go
   # into standby after periods without mouse wiggling.
   disable-autosleep = {
