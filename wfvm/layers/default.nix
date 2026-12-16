@@ -153,6 +153,7 @@ rec {
   # slashes, say), case-insensitively as Windows does
   user-path = dirs: {
     name = "user-path";
+    owns.userPath = dirs;
     script = ''
       cat > user-path.ps1 <<'EOF'
       function Norm($d) {
@@ -193,6 +194,7 @@ rec {
     in
     {
       name = "boot-task-${name}";
+      owns.tasks = [ "wfvm-${name}" ];
       script = ''
         cp '${ps1}' boot-task.ps1
         win-put boot-task.ps1 .
@@ -267,6 +269,7 @@ rec {
     in
     {
       name = "service-${name}";
+      owns.services = [ "wfvm-${name}" ];
       script = ''
         cp '${ps1}' service.ps1
         win-put service.ps1 .
@@ -308,6 +311,7 @@ rec {
     assert builtins.length packages <= 5;
     {
       name = layer;
+      owns.profiles = [ "${dir}\\${name}" ];
       script = mkdir + (if packages == [ ] then empty else fill);
     };
   # Packages for every user, as NixOS' environment.systemPackages: the shared profile under Nix's
@@ -340,6 +344,7 @@ rec {
   # keep the environment they started with
   machine-path = dirs: {
     name = "machine-path";
+    owns.machinePath = dirs;
     script = ''
       cp '${builtins.toFile "machine-path.ps1" ''
         function Norm($d) {
@@ -497,6 +502,9 @@ rec {
     in
     {
       name = "sshd";
+      owns = daemon.owns // {
+        firewallRules = [ "wfvm-sshd" ];
+      };
       script = allow + daemon.script;
     };
   # User Account Control's policy, as DWORD values under
@@ -581,6 +589,10 @@ rec {
   collapseLayers = scripts: {
     name = pkgs.lib.concatMapStringsSep "-" ({ name, ... }: name) scripts;
     script = builtins.concatStringsSep "\n" (map ({ script, ... }: script) scripts);
+    # what each owns, kind by kind
+    owns = builtins.foldl' (
+      acc: l: acc // builtins.mapAttrs (k: v: acc.${k} or [ ] ++ v) (l.owns or { })
+    ) { } scripts;
     buildInputs = builtins.concatMap (
       {
         buildInputs ? [ ],
