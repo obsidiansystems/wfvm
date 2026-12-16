@@ -235,6 +235,8 @@ let
       jigd
       nix
       ;
+    # Win32-OpenSSH builds for the msvc ABI, from Visual Studio projects: repkgs' msvc variant
+    win32-openssh = (import repkgs { inherit system; platform = "x86_64-windows-msvc"; }).win32-openssh;
     runtimeShell = shell;
     callPackage = f: args: import f ({ inherit pkgs; } // args);
     cdrkit = throw "WFVM on repkgs: cdrkit is not packaged, so no legacy BIOS installs (efi = false)";

@@ -382,6 +382,35 @@ rec {
       "--service"
     ];
   };
+  # OpenSSH's sshd (Win32-OpenSSH, built by repkgs) as the service `wfvm-sshd`, using the
+  # machine's %ProgramData%\ssh (sshd_config, host keys, administrators_authorized_keys) as
+  # Windows' own sshd does. A `port` other than 22 runs it beside Windows' sshd, to try it out.
+  # `replaceSystem` stops Windows' sshd service and disables it (not removed: `Start-Service sshd`
+  # brings it back), so this one can take port 22. Apply that through SSM or a console rather
+  # than over ssh, as stopping the old sshd may end the session applying it
+  sshd =
+    {
+      port ? 22,
+      replaceSystem ? false,
+    }:
+    let
+      daemon = service {
+        name = "sshd";
+        program = "${pkgs.win32-openssh}\\bin\\sshd.exe";
+        args = pkgs.lib.optionals (port != 22) [
+          "-o"
+          "Port=${toString port}"
+        ];
+      };
+      # before ours starts, so port 22 is free
+      stopSystem = ''
+        win-exec 'powershell -NoProfile -Command "Stop-Service sshd -ErrorAction SilentlyContinue; Set-Service sshd -StartupType Disabled"'
+      '';
+    in
+    {
+      name = "sshd";
+      script = pkgs.lib.optionalString replaceSystem stopSystem + daemon.script;
+    };
   # Microsoft Defender's real-time protection, on or off as given: it scans every file a build
   # writes and every program a build starts, which slows Nix builds on Windows severalfold, so a
   # build machine may want it off. Set either way, so a config turns it back on by saying so
