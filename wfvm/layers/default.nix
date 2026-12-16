@@ -382,16 +382,25 @@ rec {
       "--service"
     ];
   };
+  # A Windows service stopped and disabled, as for one a config replaces with its own (Windows'
+  # `sshd` by the `sshd` layer's): not removed, so `Set-Service <name> -StartupType Automatic;
+  # Start-Service <name>` brings it back. Listed before the replacement, so it frees what the
+  # replacement takes (a port). Apply it through SSM or a console rather than over a session the
+  # service carries
+  disable-service = name: {
+    name = "disable-service-${name}";
+    script = ''
+      win-exec 'powershell -NoProfile -Command "Stop-Service ${name} -ErrorAction SilentlyContinue; Set-Service ${name} -StartupType Disabled"'
+    '';
+  };
   # OpenSSH's sshd (Win32-OpenSSH, built by repkgs) as the service `wfvm-sshd`, using the
   # machine's %ProgramData%\ssh (sshd_config, host keys, administrators_authorized_keys) as
-  # Windows' own sshd does. A `port` other than 22 runs it beside Windows' sshd, to try it out.
-  # `replaceSystem` stops Windows' sshd service and disables it (not removed: `Start-Service sshd`
-  # brings it back), so this one can take port 22. Apply that through SSM or a console rather
-  # than over ssh, as stopping the old sshd may end the session applying it
+  # Windows' own sshd does. On port 22 it needs Windows' sshd out of the way
+  # (`disable-service "sshd"` before it); a `port` other than 22 runs it beside Windows' sshd, to
+  # try it out
   sshd =
     {
       port ? 22,
-      replaceSystem ? false,
     }:
     let
       daemon = service {
@@ -402,10 +411,6 @@ rec {
           "Port=${toString port}"
         ];
       };
-      # before ours starts, so port 22 is free
-      stopSystem = ''
-        win-exec 'powershell -NoProfile -Command "Stop-Service sshd -ErrorAction SilentlyContinue; Set-Service sshd -StartupType Disabled"'
-      '';
       # Windows' own rule lets in its own sshd.exe only, by program: ours gets a rule of its own,
       # for this port and this program (the real one the service runs), replaced on each apply
       firewall = builtins.toFile "sshd-firewall.ps1" ''
@@ -422,7 +427,7 @@ rec {
     in
     {
       name = "sshd";
-      script = pkgs.lib.optionalString replaceSystem stopSystem + allow + daemon.script;
+      script = allow + daemon.script;
     };
   # Microsoft Defender's real-time protection, on or off as given: it scans every file a build
   # writes and every program a build starts, which slows Nix builds on Windows severalfold, so a
