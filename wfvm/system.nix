@@ -1,7 +1,7 @@
 # A Windows machine described declaratively and configured in situ, from inside it, as NixOS'
 # `nixos-rebuild switch`: the description (a plain attrset, below) is evaluated into one
 # output, `wfvm-system`, holding the machine's software as Nix profiles' contents, the
-# description resolved to store paths (share\wfvm\config.json), and one activation script that
+# description resolved to store paths (share\wfvm\config.psd1), and one activation script that
 # converges the machine to it:
 #
 #   <out>\bin\wfvm-activate.cmd [-DryRun] [-From <previous out>]
@@ -12,8 +12,9 @@
 #
 # Converging creates or updates whatever is declared, and removes what the current generation
 # declared and this one does not, of what WFVM manages: its services and firewall rules (all
-# `wfvm-*`), and the PATH entries it put on the machine's PATH and users' PATHs. Nothing
-# undeclared that WFVM did not record is ever touched, so the first activation removes nothing.
+# `wfvm-*`), and the PATH entries it put on the machine's PATH and users' PATHs itself (recorded in
+# C:\ProgramData\wfvm\path-added.json: an entry already there when declared, Windows' own say, is
+# never taken off). Nothing undeclared is ever touched, so the first activation removes nothing.
 # Not removed, by choice:
 #  - accounts: created and kept in Administrators, never deleted or demoted (a wrong removal
 #    could lock everyone out); a user taken out keeps their account and profile;
@@ -184,14 +185,31 @@ let
     defenderRealtime = config.defender.realtime or null;
   };
 
-  descriptionFile = pkgs.writeText "wfvm-config.json" (builtins.toJSON description);
+  # a PowerShell data file, not JSON: store paths of content-addressed derivations are put into
+  # it at build time, unescaped; single-quoted strings take backslashes as they are
+  quote = s: "'" + builtins.replaceStrings [ "'" ] [ "''" ] s + "'";
+  toPsd1 =
+    v:
+    if v == null then
+      "$null"
+    else if builtins.isBool v then
+      (if v then "$true" else "$false")
+    else if builtins.isInt v then
+      toString v
+    else if builtins.isList v then
+      "@(" + lib.concatMapStringsSep ", " toPsd1 v + ")"
+    else if builtins.isAttrs v && !(v ? outPath) then
+      "@{ " + lib.concatMapStringsSep "; " (k: "${quote k} = ${toPsd1 v.${k}}") (builtins.attrNames v) + " }"
+    else
+      quote "${v}";
+  descriptionFile = pkgs.writeText "wfvm-config.psd1" (toPsd1 description + "\n");
 in
 assert unknown == [ ] || throw "wfvm.system: unknown settings ${builtins.concatStringsSep ", " unknown}";
 # share\wfvm\out is the output itself, for the `wfvm` profile: the script may be run through a
 # generation's link, which is not a store path
 pkgs.runCommand "wfvm-system" { } ''
   mkdir -p $out/bin $out/share/wfvm
-  cp "${descriptionFile}" $out/share/wfvm/config.json
+  cp "${descriptionFile}" $out/share/wfvm/config.psd1
   cp "${./activate.ps1}" $out/share/wfvm/activate.ps1
   printf '%s' "$out" > $out/share/wfvm/out
   printf '@powershell -NoProfile -ExecutionPolicy Bypass -File "%s" %%*\r\n' "$out/share/wfvm/activate.ps1" > $out/bin/wfvm-activate.cmd

@@ -1,28 +1,44 @@
 # WFVM's activation (system.nix): converges this machine to the description beside this script
-# (config.json), removing what the previous generation's description had and this one's does
+# (config.psd1), removing what the previous generation's description had and this one's does
 # not, of what WFVM manages. Windows PowerShell 5.1, which every Windows has.
 param([switch]$DryRun, [string]$From)
 $ErrorActionPreference = "Stop"
 
 $Out = (Get-Content -Raw -LiteralPath "$PSScriptRoot\out").Trim()
 $WfvmProfile = "$env:ProgramData\nix\var\nix\profiles\wfvm"
-$New = Get-Content -Raw -LiteralPath "$PSScriptRoot\config.json" | ConvertFrom-Json
-$OldFile = if ($From) { "$From\share\wfvm\config.json" } else { "$WfvmProfile\share\wfvm\config.json" }
+# A PowerShell data file, not JSON: store paths of content-addressed derivations are put into
+# it at build time, unescaped, and only single-quoted strings take backslashes as they are
+$New = Import-PowerShellDataFile -LiteralPath "$PSScriptRoot\config.psd1"
+$OldFile = if ($From) { "$From\share\wfvm\config.psd1" } else { "$WfvmProfile\share\wfvm\config.psd1" }
 $Old = $null
 if (Test-Path -LiteralPath $OldFile) {
-  $Old = Get-Content -Raw -LiteralPath $OldFile | ConvertFrom-Json
+  $Old = Import-PowerShellDataFile -LiteralPath $OldFile
 } else {
   Write-Output "no previous generation ($OldFile): nothing will be removed"
 }
 if ($DryRun) { Write-Output "dry run: nothing is changed" }
+
+# What WFVM itself put on PATHs, by PATH ("machine", "user:<name>"): only these are ever taken
+# off, and only once no longer declared. An entry that was there before WFVM wanted it (Windows'
+# own, or one put there by hand or by the older layers) is never recorded, so never taken off
+$StateFile = "$env:ProgramData\wfvm\path-added.json"
+$State = @{}
+if (Test-Path -LiteralPath $StateFile) {
+  (Get-Content -Raw -LiteralPath $StateFile | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $State[$_.Name] = @($_.Value) }
+}
+function SaveState {
+  New-Item -ItemType Directory -Force -Path (Split-Path $StateFile) | Out-Null
+  [IO.File]::WriteAllText($StateFile, ($State | ConvertTo-Json -Depth 3))
+}
 
 # Every change goes through here, so a dry run only says what it would do
 function Act($ActWhat, [scriptblock]$ActDo) {
   if ($DryRun) { Write-Output "would $ActWhat" } else { Write-Output $ActWhat; & $ActDo }
 }
 function Check($what) { if ($LASTEXITCODE) { throw "$what exited with $LASTEXITCODE" } }
-function Names($o) { if ($null -eq $o) { @() } else { @($o.PSObject.Properties | ForEach-Object { $_.Name }) } }
-function Field($o, $name) { if ($null -eq $o) { $null } else { $o.$name } }
+# a description's tables are hashtables: their keys in a stable order
+function Names($o) { if ($null -eq $o) { @() } else { @($o.Keys | Sort-Object) } }
+function Field($o, $name) { if ($null -eq $o) { $null } else { $o[$name] } }
 
 # A directory as Windows would compare it: variables expanded (a user's own as theirs), full,
 # no trailing backslash. -eq and -contains ignore case, as Windows does
@@ -33,14 +49,16 @@ function Norm($d, $UserHome) {
   $d.TrimEnd('\')
 }
 
-# The PATH in the Environment key `$key`: `$want` leading it, those of `$was` (what the previous
-# generation put there) no longer wanted taken off, everything else kept in its order
-function ConvergePath($key, $label, $want, $was, $UserHome) {
+# The PATH in the Environment key `$key`: `$want` leading it, and what the previous generation
+# declared (`$was`) and no longer wants taken off, if WFVM put it there (`$State[$stateKey]`);
+# everything else kept in its order
+function ConvergePath($key, $stateKey, $label, $want, $was, $UserHome) {
   $cur = ""
   if (Test-Path -LiteralPath $key) { $cur = (Get-Item -LiteralPath $key).GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
   $path = @($cur -split ';' | Where-Object { $_ })
+  $ours = @($State[$stateKey] | Where-Object { $_ } | ForEach-Object { Norm $_ $UserHome })
   $wantN = @($want | ForEach-Object { Norm $_ $UserHome })
-  $drop = @($was | ForEach-Object { Norm $_ $UserHome } | Where-Object { $wantN -notcontains $_ })
+  $drop = @($was | ForEach-Object { Norm $_ $UserHome } | Where-Object { $wantN -notcontains $_ -and $ours -contains $_ })
   $haveN = @($path | ForEach-Object { Norm $_ $UserHome })
   $add = @()
   foreach ($w in $want) {
@@ -50,14 +68,20 @@ function ConvergePath($key, $label, $want, $was, $UserHome) {
       $add += $w
     }
   }
+  foreach ($w in @($was | Where-Object { $wantN -notcontains (Norm $_ $UserHome) -and $ours -notcontains (Norm $_ $UserHome) })) {
+    if ($haveN -contains (Norm $w $UserHome)) { Write-Output "note: $w no longer declared but not put on the $label PATH by WFVM: left on it" }
+  }
   $gone = @($path | Where-Object { $drop -contains (Norm $_ $UserHome) })
   $kept = @($path | Where-Object { $drop -notcontains (Norm $_ $UserHome) })
   if ($add.Count -eq 0 -and $gone.Count -eq 0) { return }
   $value = (@($add) + $kept) -join ';'
+  $recorded = @(@($State[$stateKey] | Where-Object { $_ -and $drop -notcontains (Norm $_ $UserHome) }) + $add)
   $change = @(@($add | ForEach-Object { "put $_ on" }) + @($gone | ForEach-Object { "take $_ off" })) -join ", "
   Act "change the $label PATH: $change" {
     if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key | Out-Null }
     New-ItemProperty -LiteralPath $key -Name Path -PropertyType ExpandString -Value $value -Force | Out-Null
+    $State[$stateKey] = $recorded
+    SaveState
   }
 }
 
@@ -216,7 +240,7 @@ if ($null -ne $New.adminKeys) {
 }
 
 SetProfile $New.systemProfile.path $New.systemProfile.env
-ConvergePath "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment" "machine" @($New.machinePath) @(Field $Old 'machinePath') $null
+ConvergePath "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment" "machine" "machine" @($New.machinePath) @(Field $Old 'machinePath') $null
 
 # users' profiles and PATHs; a user no longer declared has what WFVM put on their PATH taken off
 $userNames = @(Names $New.users) + @(Names $Old.users | Where-Object { (Names $New.users) -notcontains $_ })
@@ -227,7 +251,7 @@ foreach ($name in $userNames) {
     param($envKey, $UserHome)
     if ($u -and $u.profile) { SetProfile "$UserHome\AppData\Local\nix\state\profile" $u.profile }
     $want = if ($u) { @($u.path) } else { @() }
-    ConvergePath $envKey "${name}'s" $want @($was) $UserHome
+    ConvergePath $envKey "user:$name" "${name}'s" $want @($was) $UserHome
   }
 }
 
