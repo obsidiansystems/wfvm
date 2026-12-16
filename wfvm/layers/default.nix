@@ -337,6 +337,17 @@ rec {
       XDG_CACHE_HOME = "%ProgramData%";
     };
   };
+  # The Nix daemon, for the machine's store, as SYSTEM: on its default socket under Nix's state
+  # directory. Clients use it with `store = daemon`; without that they still open the store
+  # directly
+  nix-daemon = service {
+    name = "nix-daemon";
+    program = "${pkgs.nix}\\bin\\nix.exe";
+    args = [
+      "daemon"
+      "--service"
+    ];
+  };
   # Disable automatic power management which causes the machine to go
   # into standby after periods without mouse wiggling.
   disable-autosleep = {

@@ -233,6 +233,7 @@ let
       go
       libxml2
       jigd
+      nix
       ;
     runtimeShell = shell;
     callPackage = f: args: import f ({ inherit pkgs; } // args);
