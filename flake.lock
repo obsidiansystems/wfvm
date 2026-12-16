@@ -3,11 +3,11 @@
     "repkgs": {
       "flake": false,
       "locked": {
-        "lastModified": 1797411788,
-        "narHash": "sha256-mgiUsgd5sYDJDG6j8uTDFdYq3IHPm9Ep1MLOUekUn2M=",
+        "lastModified": 1797414415,
+        "narHash": "sha256-vLpXGVGduclLteEaSZ5/wLzsss8IbfZI+k4anP2UqRs=",
         "owner": "repkgs-org",
         "repo": "repkgs",
-        "rev": "4f7bc161ea8a3e28d4088b86f3e440a8036cb496",
+        "rev": "be2d74f5e845830af8ba11b19b831c5223c9bf58",
         "type": "github"
       },
       "original": {
