@@ -273,14 +273,18 @@ rec {
         win-exec 'powershell -NoProfile -ExecutionPolicy Bypass -File service.ps1 "${name}" "${binPath}" "${envFile}"'
       '';
     };
-  # Packages for every user, as NixOS' environment.systemPackages: exactly these in the shared
-  # profile under Nix's state directory (`--remove-all`, then a generation per package), whose
-  # bin `machine-path` can put on everyone's PATH. With repkgs' own nix-env, not whatever Nix is
-  # on PATH: a release one cannot replace a profile's symlink on Windows
-  system-packages =
-    packages:
+  # Exactly these packages in the Nix profile `dir\name` (`--remove-all`, then a generation per
+  # package; none listed empties it). With repkgs' own nix-env, not whatever Nix is on PATH: a
+  # release one cannot replace a profile's symlink on Windows
+  profile-packages =
+    {
+      layer,
+      dir,
+      name,
+      packages,
+    }:
     let
-      nix-env = ''"${pkgs.nix}\bin\nix-env.exe" -p "%ProgramData%\nix\var\nix\profiles\default"'';
+      nix-env = ''"${pkgs.nix}\bin\nix-env.exe" -p "${dir}\${name}"'';
       # one at a time: the first replaces what the profile held, the rest add to it
       install = i: p: "${nix-env} --install" + pkgs.lib.optionalString (i == 0) " --remove-all" + " \"${p}\"";
       # every repkgs package has a top-level exports.json, which collide in a profile: each one
@@ -288,18 +292,42 @@ rec {
       # nix-env reads a negative priority as a flag, so 0 to 4: five packages at most
       rank = i: p: "${nix-env} --set-flag priority ${toString i} ${(builtins.parseDrvName p.name).name}";
       steps = i: p: "win-exec '${install i p}'\nwin-exec '${rank i p}'\n";
+      # nix-env locks the profile beside it, so its directory must exist first
+      mkdir = ''
+        win-exec 'if not exist "${dir}" mkdir "${dir}"'
+      '';
+      empty = ''
+        win-exec '${nix-env} --uninstall "*"'
+      '';
+      fill = pkgs.lib.concatStrings (
+        builtins.genList (i: steps i (builtins.elemAt packages i)) (builtins.length packages)
+      );
     in
     assert builtins.length packages <= 5;
     {
-      name = "system-packages";
-      # nix-env locks the profile beside it, so its directory must exist first
-      script =
-        ''
-          win-exec 'if not exist "%ProgramData%\nix\var\nix\profiles" mkdir "%ProgramData%\nix\var\nix\profiles"'
-        ''
-        + pkgs.lib.concatStrings (
-          builtins.genList (i: steps i (builtins.elemAt packages i)) (builtins.length packages)
-        );
+      name = layer;
+      script = mkdir + (if packages == [ ] then empty else fill);
+    };
+  # Packages for every user, as NixOS' environment.systemPackages: the shared profile under Nix's
+  # state directory, whose bin `machine-path` can put on everyone's PATH
+  system-packages =
+    packages:
+    profile-packages {
+      layer = "system-packages";
+      dir = ''%ProgramData%\nix\var\nix\profiles'';
+      name = "default";
+      inherit packages;
+    };
+  # A user's own packages, as NixOS' users.users.<name>.packages: their profile where Nix puts it
+  # with `use-xdg-base-directories`. By user name, not %LOCALAPPDATA%, as layers may be applied
+  # by SYSTEM (through SSM, say)
+  user-packages =
+    user: packages:
+    profile-packages {
+      layer = "user-packages-${user}";
+      dir = ''C:\Users\${user}\AppData\Local\nix\state'';
+      name = "profile";
+      inherit packages;
     };
   # Prepend directories to the machine's PATH, as `user-path` does the user's: those not on it
   # yet, so applying it again changes nothing. New logins and services see it, running sessions
