@@ -233,7 +233,7 @@ if ($null -ne $New.defenderRealtime) {
 
 # Driver packages, added to the driver store and installed on the devices they match, once per
 # store path: one the previous generation had is not added again. pnputil exits 0 for a
-# package only staged, no device here matching it (Server 2022), as for one installed; 3010
+# package only staged, no device here matching it (Server 2025), as for one installed; 3010
 # (ERROR_SUCCESS_REBOOT_REQUIRED) when a reboot finishes the job, and 259 (ERROR_NO_MORE_ITEMS)
 # where a Windows says no device took it: none is a failure, as no machine is expected to have
 # every device. One no longer declared is left in the driver store
