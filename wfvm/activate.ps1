@@ -232,11 +232,11 @@ if ($null -ne $New.defenderRealtime) {
 }
 
 # Driver packages, added to the driver store and installed on the devices they match, once per
-# store path: one the previous generation had is not added again. pnputil's exit code is
-# 3010 (ERROR_SUCCESS_REBOOT_REQUIRED) when a reboot finishes the job, and 259
-# (ERROR_NO_MORE_ITEMS) when the package was staged but no device here wanted it: neither is a
-# failure, as no machine is expected to have every device. One no longer declared is left in
-# the driver store
+# store path: one the previous generation had is not added again. pnputil exits 0 for a
+# package only staged, no device here matching it (Server 2022), as for one installed; 3010
+# (ERROR_SUCCESS_REBOOT_REQUIRED) when a reboot finishes the job, and 259 (ERROR_NO_MORE_ITEMS)
+# where a Windows says no device took it: none is a failure, as no machine is expected to have
+# every device. One no longer declared is left in the driver store
 $oldDrivers = @(Field $Old 'drivers' | Where-Object { $_ })
 foreach ($d in @($New.drivers | Where-Object { $_ })) {
   if ($oldDrivers -contains $d) { continue }
