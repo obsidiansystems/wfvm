@@ -3,11 +3,11 @@
     "repkgs": {
       "flake": false,
       "locked": {
-        "lastModified": 1797478931,
-        "narHash": "sha256-YN7xbRI4x1KwF2HPGfzhdkAVV77jJCGlnb2zNmF5sHY=",
+        "lastModified": 1797479620,
+        "narHash": "sha256-fmepn7Kh9AY7Z/ogrZ0SGZfjVlmF8XVniYooi6oydzM=",
         "owner": "obsidiansystems",
         "repo": "repkgs",
-        "rev": "4c4388a5345b8c35c8eef2e31b1a63dbf0a31a7b",
+        "rev": "74b6c26ec88650fe13096ad07857a4b7165081fb",
         "type": "github"
       },
       "original": {
