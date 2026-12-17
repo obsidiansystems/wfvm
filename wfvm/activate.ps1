@@ -231,6 +231,30 @@ if ($null -ne $New.defenderRealtime) {
   Write-Output "note: Defender's real-time protection no longer declared, left as it is"
 }
 
+# Driver packages, added to the driver store and installed on the devices they match, once per
+# store path: one the previous generation had is not added again. pnputil's exit code is
+# 3010 (ERROR_SUCCESS_REBOOT_REQUIRED) when a reboot finishes the job, and 259
+# (ERROR_NO_MORE_ITEMS) when the package was staged but no device here wanted it: neither is a
+# failure, as no machine is expected to have every device. One no longer declared is left in
+# the driver store
+$oldDrivers = @(Field $Old 'drivers' | Where-Object { $_ })
+foreach ($d in @($New.drivers | Where-Object { $_ })) {
+  if ($oldDrivers -contains $d) { continue }
+  $dir = $d.Replace('/', '\')
+  Act "add driver package $dir" {
+    pnputil.exe /add-driver "$dir\*.inf" /subdirs /install
+    switch ($LASTEXITCODE) {
+      0 { }
+      3010 { Write-Output "note: driver package $dir needs a reboot to finish installing" }
+      259 { Write-Output "note: driver package $dir staged, no device here installed it" }
+      default { Check "pnputil /add-driver $dir" }
+    }
+  }
+}
+foreach ($d in $oldDrivers) {
+  if (@($New.drivers) -notcontains $d) { Write-Output "note: driver package $d no longer declared, left in the driver store" }
+}
+
 # accounts: created and kept administrators; never removed nor demoted
 foreach ($name in Names $New.users) {
   if (-not (Get-LocalUser -Name $name -ErrorAction SilentlyContinue)) {

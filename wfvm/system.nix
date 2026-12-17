@@ -21,7 +21,15 @@
 #    could lock everyone out); a user taken out keeps their account and profile;
 #  - registry values and Defender: there is no "previous value" to go back to; a value taken out
 #    stays as it is (the script says so);
-#  - `disabledServices`: a service taken out of the list stays disabled (the script says so).
+#  - `disabledServices`: a service taken out of the list stays disabled (the script says so);
+#  - `drivers`: a driver package taken out stays in Windows' driver store, and on the devices
+#    using it (the script says so; `pnputil /delete-driver oem<n>.inf /uninstall` removes it).
+#
+# `drivers = [ <package> ... ]` are driver packages, directories of .inf files with what they
+# name, each added to the driver store with `pnputil /add-driver <it>\*.inf /subdirs /install`
+# once, when its store path is new to the generation, and installed on whatever devices here it
+# matches. One matching none is only staged, not an error, so one description serves machines
+# with and without the hardware: Windows installs it when a matching device turns up.
 #
 # Order: services and firewall rules no longer declared go first, so a renamed one never finds the old
 # one holding what it wants (a port); then the `wfvm` profile is switched, before converging,
@@ -45,6 +53,7 @@ let
     "registry"
     "files"
     "disabledServices"
+    "drivers"
     "defender"
     "jigd"
     "nix-daemon"
@@ -185,6 +194,8 @@ let
     files = builtins.mapAttrs (_: f: f.text) (config.files or { });
     # Windows' own services to stop and disable (not remove), as for one a WFVM service replaces
     disabledServices = config.disabledServices or [ ];
+    # driver packages, each a directory of .inf files and the files they name, by store path
+    drivers = map (d: "${d}") (config.drivers or [ ]);
     # Defender's real-time protection on or off; null leaves it alone
     defenderRealtime = config.defender.realtime or null;
   };
