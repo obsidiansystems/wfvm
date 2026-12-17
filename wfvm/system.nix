@@ -14,7 +14,8 @@
 # declared and this one does not, of what WFVM manages: its services and firewall rules (all
 # `wfvm-*`), and the PATH entries it put on the machine's PATH and users' PATHs itself (recorded in
 # C:\ProgramData\wfvm\path-added.json: an entry already there when declared, Windows' own say, is
-# never taken off). Nothing undeclared is ever touched, so the first activation removes nothing.
+# never taken off), and files it wrote, if unchanged since. Nothing undeclared is ever touched, so
+# the first activation removes nothing.
 # Not removed, by choice:
 #  - accounts: created and kept in Administrators, never deleted or demoted (a wrong removal
 #    could lock everyone out); a user taken out keeps their account and profile;
@@ -42,6 +43,7 @@ let
     "services"
     "firewall"
     "registry"
+    "files"
     "disabledServices"
     "defender"
     "jigd"
@@ -179,6 +181,8 @@ let
     firewall = builtins.listToAttrs firewallConveniences // config.firewall or { };
     # `{ "HKLM:\\SOFTWARE\\..." = { <value> = <int: DWORD, string: REG_SZ>; }; }`
     registry = config.registry or { };
+    # `{ "<path>".text = "..."; }`, the path absolute, environment variables (%SystemRoot%) allowed
+    files = builtins.mapAttrs (_: f: f.text) (config.files or { });
     # Windows' own services to stop and disable (not remove), as for one a WFVM service replaces
     disabledServices = config.disabledServices or [ ];
     # Defender's real-time protection on or off; null leaves it alone

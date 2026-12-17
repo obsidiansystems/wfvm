@@ -194,6 +194,32 @@ foreach ($key in Names $Old.registry) {
   }
 }
 
+# Files, by path (environment variables expanded), with exactly the declared text. One no longer
+# declared is removed only if it still holds what the old generation wrote; otherwise someone has
+# changed it since, and it is left alone
+function Expand($p) { [Environment]::ExpandEnvironmentVariables($p) }
+function Read-Text($p) { if (Test-Path -LiteralPath $p -PathType Leaf) { [IO.File]::ReadAllText($p) } else { $null } }
+foreach ($path in Names $New.files) {
+  $p = Expand $path
+  $want = $New.files.$path
+  if ((Read-Text $p) -ceq $want) { continue }
+  Act "write $p" {
+    New-Item -ItemType Directory -Force -Path (Split-Path $p) | Out-Null
+    [IO.File]::WriteAllText($p, $want)
+  }
+}
+foreach ($path in Names $Old.files) {
+  if ((Names $New.files) -contains $path) { continue }
+  $p = Expand $path
+  $cur = Read-Text $p
+  if ($null -eq $cur) { continue }
+  if ($cur -ceq $Old.files.$path) {
+    Act "remove $p" { Remove-Item -LiteralPath $p -Force }
+  } else {
+    Write-Output "note: $p no longer declared, but changed since WFVM wrote it: left as it is"
+  }
+}
+
 if ($null -ne $New.defenderRealtime) {
   $disable = -not $New.defenderRealtime
   if ((Get-MpPreference).DisableRealtimeMonitoring -ne $disable) {
