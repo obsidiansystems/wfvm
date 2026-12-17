@@ -21,6 +21,8 @@
 #    could lock everyone out); a user taken out keeps their account and profile;
 #  - registry values and Defender: there is no "previous value" to go back to; a value taken out
 #    stays as it is (the script says so);
+#
+# Registry values are strings, numbers (DWORDs) or lists of strings (REG_MULTI_SZ, the whole value).
 #  - `disabledServices`: a service taken out of the list stays disabled (the script says so);
 #  - `drivers`: a driver package taken out stays in Windows' driver store, and on the devices
 #    using it (the script says so; `pnputil /delete-driver oem<n>.inf /uninstall` removes it).

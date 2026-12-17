@@ -179,7 +179,7 @@ foreach ($key in Names $New.registry) {
   $values = $New.registry.$key
   foreach ($v in Names $values) {
     $want = $values.$v
-    $type = if ($want -is [string]) { "String" } else { "DWord" }
+    $type = if ($want -is [array]) { "MultiString" } elseif ($want -is [string]) { "String" } else { "DWord" }
     $cur = (Get-ItemProperty -LiteralPath $key -Name $v -ErrorAction SilentlyContinue).$v
     if ($null -ne $cur -and "$cur" -ceq "$want") { continue }
     Act "set $key $v to $want" {
