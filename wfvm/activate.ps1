@@ -271,6 +271,21 @@ foreach ($name in @(Field $Old 'disabledServices')) {
   }
 }
 
+# A repkgs program with runtime dependencies on PATH is a launcher (`.<name>.launch` beside it)
+# that starts the real one as a child; others are the program itself. The real program, and the
+# PATH its launcher would give it ($null without a launcher), for what must name the real one: a
+# service (a child cannot talk to the Service Control Manager) or a firewall rule
+function Resolve-Launcher($program) {
+  $launch = Join-Path (Split-Path $program) ("." + (Split-Path -Leaf $program) + ".launch")
+  if (-not (Test-Path -LiteralPath $launch)) { return @($program, $null) }
+  $spec = Get-Content -Raw -LiteralPath $launch | ConvertFrom-Json
+  $root = Split-Path (Split-Path $program)
+  $store = Split-Path $root
+  $sub = { param($x) $x.Replace('{root}', $root).Replace('{store}', $store).Replace('/', '\') }
+  $dirs = @($spec.env.PATH.prepend | ForEach-Object { & $sub $_ })
+  @((& $sub $spec.program), (($dirs -join ';') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')))
+}
+
 foreach ($name in Names $New.firewall) {
   $r = $New.firewall.$name
   $desc = "WFVM: TCP $($r.port) for $($r.program)"
@@ -279,30 +294,17 @@ foreach ($name in Names $New.firewall) {
   Act "(re)create firewall rule wfvm-$name, $desc" {
     Remove-NetFirewallRule -Name "wfvm-$name" -ErrorAction SilentlyContinue
     $prog = @{}
-    if ($r.program) { $prog.Program = $r.program.Replace('/', '\') }
+    if ($r.program) { $prog.Program = (Resolve-Launcher $r.program.Replace('/', '\'))[0] }
     New-NetFirewallRule -Name "wfvm-$name" -DisplayName "WFVM $name" -Description $desc -Direction Inbound -Action Allow -Protocol TCP -LocalPort $r.port @prog | Out-Null
   }
 }
 
-# Services, restarted only when what they run changes. A repkgs program with DLLs from other
-# packages is a launcher (`.<name>.launch` beside it) that starts the real one as a child, and a
-# child cannot talk to the Service Control Manager: the real program is registered instead, with
-# the launcher's PATH, ahead of the machine's, in the service's environment
+# Services, restarted only when what they run changes. For a launcher the real program is
+# registered, with the launcher's PATH, ahead of the machine's, in the service's environment
 foreach ($name in Names $New.services) {
   $s = $New.services.$name
   $svc = "wfvm-$name"
-  $program = $s.program
-  $launchPath = $null
-  $launch = Join-Path (Split-Path $program) ("." + (Split-Path -Leaf $program) + ".launch")
-  if (Test-Path -LiteralPath $launch) {
-    $spec = Get-Content -Raw -LiteralPath $launch | ConvertFrom-Json
-    $root = Split-Path (Split-Path $program)
-    $store = Split-Path $root
-    $sub = { param($x) $x.Replace('{root}', $root).Replace('{store}', $store).Replace('/', '\') }
-    $program = & $sub $spec.program
-    $dirs = @($spec.env.PATH.prepend | ForEach-Object { & $sub $_ })
-    $launchPath = ($dirs -join ';') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
-  }
+  $program, $launchPath = Resolve-Launcher $s.program
   $binPath = (@($program) + @($s.args) | ForEach-Object { '"' + $_ + '"' }) -join ' '
   $vars = @(Names $s.environment | ForEach-Object { "$_=" + [Environment]::ExpandEnvironmentVariables($s.environment.$_) })
   if ($launchPath) { $vars = @("PATH=$launchPath") + $vars }

@@ -135,8 +135,8 @@ let
     name = "sshd";
     value = {
       port = sshdPort;
-      # the real program the service runs, not its launcher
-      program = "${pkgs.win32-openssh}\\bin\\.real\\sshd.exe";
+      # activation resolves a launcher to the real program
+      program = "${pkgs.win32-openssh}\\bin\\sshd.exe";
     };
   };
 
