@@ -69,6 +69,7 @@ let
     "nix-daemon"
     "sshd"
     "impure"
+    "rdp-pubkey"
   ];
   unknown = builtins.filter (n: !(builtins.elem n known)) (builtins.attrNames config);
 
@@ -80,27 +81,25 @@ let
   # not something to install, and every package has one: skipped
   env =
     name: packages:
-    pkgs.runCommand name { } (
-      ''
-        mkdir -p $out
-        for p in ${lib.concatMapStringsSep " " (p: "'${p}'") packages}; do
-          (cd "$p" && find . ! -path . | sed "s|^\./||") | while read -r f; do
-            case "$f" in
-              exports.json) ;;
-              *)
-                if [ -d "$p/$f" ] && [ ! -L "$p/$f" ]; then
-                  mkdir -p "$out/$f"
-                elif [ -e "$out/$f" ] || [ -L "$out/$f" ]; then
-                  echo "collision: $f of $p, keeping $(readlink "$out/$f")"
-                else
-                  ln -s "$p/$f" "$out/$f"
-                fi
-                ;;
-            esac
-          done
+    pkgs.runCommand name { } (''
+      mkdir -p $out
+      for p in ${lib.concatMapStringsSep " " (p: "'${p}'") packages}; do
+        (cd "$p" && find . ! -path . | sed "s|^\./||") | while read -r f; do
+          case "$f" in
+            exports.json) ;;
+            *)
+              if [ -d "$p/$f" ] && [ ! -L "$p/$f" ]; then
+                mkdir -p "$out/$f"
+              elif [ -e "$out/$f" ] || [ -L "$out/$f" ]; then
+                echo "collision: $f of $p, keeping $(readlink "$out/$f")"
+              else
+                ln -s "$p/$f" "$out/$f"
+              fi
+              ;;
+          esac
         done
-      ''
-    );
+      done
+    '');
 
   # A service `wfvm-<name>`, as SYSTEM, started at boot and restarted 5 s after it fails.
   # `program` must speak to the Service Control Manager itself (like `nix daemon --service`)
@@ -183,6 +182,12 @@ let
   admins = builtins.filter (n: users.${n}.admin) (builtins.attrNames users);
   adminKeys = builtins.concatMap (n: users.${n}.keys) admins;
 
+  # `rdp-pubkey.enable`: RDP logons with the users' SSH keys (rdp-pubkey.nix)
+  rdpPubkey = import ./rdp-pubkey.nix {
+    inherit pkgs users;
+    cfg = config.rdp-pubkey or { };
+  };
+
   systemPackages = config.environment.systemPackages or [ ];
 
   # `nix.priority = { cpu = "BelowNormal"; io = "Low"; }`: every Nix process (`nix.exe`, the
@@ -233,17 +238,16 @@ let
   #   channel ? "Current" (`MonthlyEnterprise`, `PerpetualVL2024`, ...); updates ? true
   officeConfig = config.impure.office or null;
   # attribute values in the configuration XML
-  xmlAttr =
-    s:
-    builtins.replaceStrings
-      [ "&" "\"" "<" ]
-      [ "&amp;" "&quot;" "&lt;" ]
-      s;
+  xmlAttr = s: builtins.replaceStrings [ "&" "\"" "<" ] [ "&amp;" "&quot;" "&lt;" ] s;
   officeProduct =
     o: id:
     "    <Product ID=\"${xmlAttr id}\">\n"
-    + lib.concatMapStringsSep "" (l: "      <Language ID=\"${xmlAttr l}\" />\n") (o.languages or [ "en-us" ])
-    + lib.concatMapStringsSep "" (a: "      <ExcludeApp ID=\"${xmlAttr a}\" />\n") (o.excludeApps or [ ])
+    + lib.concatMapStringsSep "" (l: "      <Language ID=\"${xmlAttr l}\" />\n") (
+      o.languages or [ "en-us" ]
+    )
+    + lib.concatMapStringsSep "" (a: "      <ExcludeApp ID=\"${xmlAttr a}\" />\n") (
+      o.excludeApps or [ ]
+    )
     + "    </Product>\n";
   # AcceptEULA answers the license terms' prompt, for an unattended install; it configures no
   # licensing (keys, activation)
@@ -296,13 +300,14 @@ let
     # administrators_authorized_keys, wholly WFVM's once any administrator has keys: with
     # password logins off, an empty one would lock everyone out, so none means left alone
     adminKeys = if adminKeys == [ ] then null else adminKeys;
-    services = builtins.listToAttrs conveniences // builtins.mapAttrs (_: service) (config.services or { });
+    services =
+      builtins.listToAttrs conveniences // builtins.mapAttrs (_: service) (config.services or { });
     # inbound TCP rules `wfvm-<name>`: `{ port; program ? null; }`
     firewall = builtins.listToAttrs firewallConveniences // config.firewall or { };
     # `{ "HKLM:\\SOFTWARE\\..." = { <value> = <int: DWORD, string: REG_SZ>; }; }`
-    registry = nixRegistry // config.registry or { };
+    registry = nixRegistry // rdpPubkey.registry or { } // config.registry or { };
     # `{ "<path>".text = "..."; }`, the path absolute, environment variables (%SystemRoot%) allowed
-    files = builtins.mapAttrs (_: f: f.text) (config.files or { });
+    files = rdpPubkey.files or { } // builtins.mapAttrs (_: f: f.text) (config.files or { });
     # Windows' own services to stop and disable (not remove), as for one a WFVM service replaces
     disabledServices = config.disabledServices or [ ];
     # driver packages, each a directory of .inf files and the files they name, by store path
@@ -327,12 +332,15 @@ let
     else if builtins.isList v then
       "@(" + lib.concatMapStringsSep ", " toPsd1 v + ")"
     else if builtins.isAttrs v && !(v ? outPath) then
-      "@{ " + lib.concatMapStringsSep "; " (k: "${quote k} = ${toPsd1 v.${k}}") (builtins.attrNames v) + " }"
+      "@{ "
+      + lib.concatMapStringsSep "; " (k: "${quote k} = ${toPsd1 v.${k}}") (builtins.attrNames v)
+      + " }"
     else
       quote "${v}";
   descriptionFile = pkgs.writeText "wfvm-config.psd1" (toPsd1 description + "\n");
 in
-assert unknown == [ ] || throw "wfvm.system: unknown settings ${builtins.concatStringsSep ", " unknown}";
+assert
+  unknown == [ ] || throw "wfvm.system: unknown settings ${builtins.concatStringsSep ", " unknown}";
 # share\wfvm\out is the output itself, for the `wfvm` profile: the script may be run through a
 # generation's link, which is not a store path
 pkgs.runCommand "wfvm-system" { } ''
