@@ -185,6 +185,42 @@ let
 
   systemPackages = config.environment.systemPackages or [ ];
 
+  # `nix.priority = { cpu = "BelowNormal"; io = "Low"; }`: every Nix process (`nix.exe`, the
+  # daemon and clients alike, as a client without `store = daemon` builds itself) starts at that
+  # CPU priority class and I/O priority, and so do builders, which inherit both: builds then yield
+  # to interactive sessions (RDP) on a saturated machine. Windows' Image File Execution Options
+  # PerfOptions for `nix.exe`, so it needs no service restart, and applies to Nix processes
+  # started afterwards. A wrapper cannot do it for the daemon: only the program the Service
+  # Control Manager starts can talk to it. Each is optional, unset leaving Windows' default
+  # (Normal); one taken out stays as it was, as other registry values do
+  cpuPriorityClasses = {
+    Idle = 1;
+    Normal = 2;
+    BelowNormal = 5;
+    AboveNormal = 6;
+  };
+  ioPriorities = {
+    VeryLow = 0;
+    Low = 1;
+    Normal = 2;
+  };
+  nixPriority = config.nix.priority or { };
+  nixPerfOptions =
+    lib.optionalAttrs (nixPriority ? cpu) {
+      CpuPriorityClass =
+        cpuPriorityClasses.${nixPriority.cpu}
+          or (throw "nix.priority.cpu: one of ${toString (builtins.attrNames cpuPriorityClasses)}");
+    }
+    // lib.optionalAttrs (nixPriority ? io) {
+      IoPriority =
+        ioPriorities.${nixPriority.io}
+          or (throw "nix.priority.io: one of ${toString (builtins.attrNames ioPriorities)}");
+    };
+  nixRegistry = lib.optionalAttrs (nixPerfOptions != { }) {
+    "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\nix.exe\\PerfOptions" =
+      nixPerfOptions;
+  };
+
   # `impure.office`: Microsoft Office by Click-to-Run, the only way Microsoft installs it, through
   # the Office Deployment Tool (`setup.exe /configure <xml>`), which downloads Office from
   # Microsoft's CDN at install time: which version arrives is Microsoft's say, not the
@@ -264,7 +300,7 @@ let
     # inbound TCP rules `wfvm-<name>`: `{ port; program ? null; }`
     firewall = builtins.listToAttrs firewallConveniences // config.firewall or { };
     # `{ "HKLM:\\SOFTWARE\\..." = { <value> = <int: DWORD, string: REG_SZ>; }; }`
-    registry = config.registry or { };
+    registry = nixRegistry // config.registry or { };
     # `{ "<path>".text = "..."; }`, the path absolute, environment variables (%SystemRoot%) allowed
     files = builtins.mapAttrs (_: f: f.text) (config.files or { });
     # Windows' own services to stop and disable (not remove), as for one a WFVM service replaces
