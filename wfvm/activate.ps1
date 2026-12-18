@@ -108,7 +108,31 @@ function SetProfile($p, $target) {
   }
 }
 
-# Runs `$body` with the Environment key of user `$name` and their home, loading their hive if
+# The registry values `$want` (`{ <key> = { <value> = ... } }`), each key under `$root`, shown
+# under `$shown`; one the previous generation declared (`$was`) and this one does not is left
+function ConvergeRegistry($root, $shown, $want, $was) {
+  foreach ($key in Names $want) {
+    $values = $want.$key
+    $path = "$root$key"
+    foreach ($v in Names $values) {
+      $w = $values.$v
+      $type = if ($w -is [array]) { "MultiString" } elseif ($w -is [string]) { "String" } else { "DWord" }
+      $cur = (Get-ItemProperty -LiteralPath $path -Name $v -ErrorAction SilentlyContinue).$v
+      if ($null -ne $cur -and "$cur" -ceq "$w") { continue }
+      Act "set $shown$key $v to $w" {
+        if (-not (Test-Path -LiteralPath $path)) { New-Item -Path $path -Force | Out-Null }
+        New-ItemProperty -LiteralPath $path -Name $v -PropertyType $type -Value $w -Force | Out-Null
+      }
+    }
+  }
+  foreach ($key in Names $was) {
+    foreach ($v in Names $was.$key) {
+      if ((Names (Field $want $key)) -notcontains $v) { Write-Output "note: $shown$key $v no longer declared, left as it is" }
+    }
+  }
+}
+
+# Runs `$body` with the root of user `$name`'s hive and their home, loading their hive if
 # they are not logged on; nothing if Windows has not made their profile yet (first logon)
 function WithUser($name, [scriptblock]$body) {
   try {
@@ -123,12 +147,12 @@ function WithUser($name, [scriptblock]$body) {
     return
   }
   if (Test-Path -LiteralPath "Registry::HKEY_USERS\$sid") {
-    & $body "Registry::HKEY_USERS\$sid\Environment" $UserHome
+    & $body "Registry::HKEY_USERS\$sid" $UserHome
   } else {
     reg.exe load "HKU\wfvm-$name" "$UserHome\NTUSER.DAT" | Out-Null
     Check "reg load of ${name}'s hive"
     try {
-      & $body "Registry::HKEY_USERS\wfvm-$name\Environment" $UserHome
+      & $body "Registry::HKEY_USERS\wfvm-$name" $UserHome
     } finally {
       [gc]::Collect()
       [gc]::WaitForPendingFinalizers()
@@ -175,24 +199,7 @@ if ($null -ne $New.nixConf) {
   }
 }
 
-foreach ($key in Names $New.registry) {
-  $values = $New.registry.$key
-  foreach ($v in Names $values) {
-    $want = $values.$v
-    $type = if ($want -is [array]) { "MultiString" } elseif ($want -is [string]) { "String" } else { "DWord" }
-    $cur = (Get-ItemProperty -LiteralPath $key -Name $v -ErrorAction SilentlyContinue).$v
-    if ($null -ne $cur -and "$cur" -ceq "$want") { continue }
-    Act "set $key $v to $want" {
-      if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key -Force | Out-Null }
-      New-ItemProperty -LiteralPath $key -Name $v -PropertyType $type -Value $want -Force | Out-Null
-    }
-  }
-}
-foreach ($key in Names $Old.registry) {
-  foreach ($v in Names $Old.registry.$key) {
-    if ((Names (Field $New.registry $key)) -notcontains $v) { Write-Output "note: $key $v no longer declared, left as it is" }
-  }
-}
+ConvergeRegistry "" "" $New.registry (Field $Old 'registry')
 
 # Files, by path (environment variables expanded), with exactly the declared text. One no longer
 # declared is removed only if it still holds what the old generation wrote; otherwise someone has
@@ -292,16 +299,19 @@ if ($null -ne $New.adminKeys) {
 SetProfile $New.systemProfile.path $New.systemProfile.env
 ConvergePath "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment" "machine" "machine" @($New.machinePath) @(Field $Old 'machinePath') $null
 
-# users' profiles and PATHs; a user no longer declared has what WFVM put on their PATH taken off
+# users' profiles, PATHs and registry values; a user no longer declared has what WFVM put on their
+# PATH taken off
 $userNames = @(Names $New.users) + @(Names $Old.users | Where-Object { (Names $New.users) -notcontains $_ })
 foreach ($name in $userNames) {
   $u = Field $New.users $name
   $was = Field (Field $Old.users $name) 'path'
+  $wasRegistry = Field (Field $Old.users $name) 'registry'
   WithUser $name {
-    param($envKey, $UserHome)
+    param($hive, $UserHome)
     if ($u -and $u.profile) { SetProfile "$UserHome\AppData\Local\nix\state\profile" $u.profile }
     $want = if ($u) { @($u.path) } else { @() }
-    ConvergePath $envKey "user:$name" "${name}'s" $want @($was) $UserHome
+    ConvergePath "$hive\Environment" "user:$name" "${name}'s" $want @($was) $UserHome
+    ConvergeRegistry "$hive\" "${name}'s HKCU:\" (Field $u 'registry') $wasRegistry
   }
 }
 

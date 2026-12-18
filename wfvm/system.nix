@@ -23,6 +23,7 @@
 #    stays as it is (the script says so);
 #
 # Registry values are strings, numbers (DWORDs) or lists of strings (REG_MULTI_SZ, the whole value).
+# A user's `registry` is as the machine's, its keys relative to their hive (`Software\\...`).
 #  - `disabledServices`: a service taken out of the list stays disabled (the script says so);
 #  - `drivers`: a driver package taken out stays in Windows' driver store, and on the devices
 #    using it (the script says so; `pnputil /delete-driver oem<n>.inf /uninstall` removes it).
@@ -166,6 +167,8 @@ let
       # their profile (NTUSER.DAT, at first logon), and its bin on their PATH
       profile = if u ? packages then env "wfvm-user-${name}" u.packages else null;
       path = lib.optional (u ? packages) "%LOCALAPPDATA%\\nix\\state\\profile\\bin" ++ u.path or [ ];
+      # as `registry`, the keys relative to their hive (their HKCU), set once they have a profile
+      registry = u.registry or { };
     }
   ) (config.users or { });
 
