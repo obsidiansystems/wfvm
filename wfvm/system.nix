@@ -152,6 +152,18 @@ let
         ];
       };
     };
+  # `nix-daemon.allowedUsers`, as NixOS' `nix.settings.allowed-users`: who may connect to the
+  # daemon's socket, `"*"` (the default, as Nix's) for every signed-in user (Authenticated Users),
+  # else account names and `@<group>`s. On Windows connecting to an AF_UNIX socket needs write
+  # access to its file, and the daemon's chmod 0666 does nothing there: the socket takes its
+  # directory's inheritable ACL, ProgramData's, which leaves Users read-only. So activation grants
+  # write (not modify: no deleting the socket) on files in it, which the daemon's socket inherits
+  nixDaemonSocket = lib.optionalAttrs (config.nix-daemon.enable or false) {
+    dir = "${builtins.storeDir}\\..\\state\\daemon-socket";
+    allowed = map (
+      u: if builtins.substring 0 1 u == "@" then builtins.substring 1 (-1) u else u
+    ) (config.nix-daemon.allowedUsers or [ "*" ]);
+  };
   firewallConveniences = lib.optional (config.sshd.enable or false) {
     name = "sshd";
     value = {
@@ -302,6 +314,8 @@ let
     adminKeys = if adminKeys == [ ] then null else adminKeys;
     services =
       builtins.listToAttrs conveniences // builtins.mapAttrs (_: service) (config.services or { });
+    # the Nix daemon's socket directory and who may connect (`nixDaemonSocket`); null for none
+    daemonSocket = if nixDaemonSocket == { } then null else nixDaemonSocket;
     # inbound TCP rules `wfvm-<name>`: `{ port; program ? null; }`
     firewall = builtins.listToAttrs firewallConveniences // config.firewall or { };
     # `{ "HKLM:\\SOFTWARE\\..." = { <value> = <int: DWORD, string: REG_SZ>; }; }`

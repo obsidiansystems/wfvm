@@ -359,6 +359,60 @@ foreach ($name in Names $New.firewall) {
   }
 }
 
+# The Nix daemon's socket: those allowed get write on files in its directory (inherit-only), which
+# the socket the daemon makes inherits, and an existing socket lacking it has its ACL reset to what
+# it inherits, so the daemon is never restarted for this (that would kill running builds). Those
+# no longer allowed lose the grant. `*` is Authenticated Users; others are account or group names
+function Sid($who) {
+  if ($who -eq '*') { return 'S-1-5-11' }
+  (New-Object Security.Principal.NTAccount $who).Translate([Security.Principal.SecurityIdentifier]).Value
+}
+function HasWrite($path, $sid, [switch]$Inheritable) {
+  @((Get-Acl -LiteralPath $path).Access | Where-Object {
+    $_.AccessControlType -eq 'Allow' -and
+    ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::WriteData) -and
+    $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $sid -and
+    (-not $Inheritable -or (-not $_.IsInherited -and
+      ($_.InheritanceFlags -band [Security.AccessControl.InheritanceFlags]::ObjectInherit)))
+  }).Count -gt 0
+}
+$sock = Field $New 'daemonSocket'
+$oldSock = Field $Old 'daemonSocket'
+if ($sock) {
+  $dir = [IO.Path]::GetFullPath($sock.dir)
+  $sockFile = "$dir\socket"
+  $haveDir = Test-Path -LiteralPath $dir
+  if (-not $haveDir) { Act "create $dir" { New-Item -ItemType Directory -Force -Path $dir | Out-Null } }
+  $sids = @($sock.allowed | ForEach-Object { Sid $_ })
+  foreach ($who in @($sock.allowed)) {
+    $sid = Sid $who
+    if ($haveDir -and (HasWrite $dir $sid -Inheritable)) { continue }
+    Act "grant $who write on the Nix daemon's socket (files in $dir)" {
+      icacls $dir /grant "*${sid}:(OI)(IO)(W)" | Out-Null
+      Check "icacls $dir"
+    }
+  }
+  $dropped = @(@(Field $oldSock 'allowed') | Where-Object { $_ -and $sids -notcontains (Sid $_) })
+  foreach ($who in $dropped) {
+    if (-not ($haveDir -and (HasWrite $dir (Sid $who) -Inheritable))) { continue }
+    Act "take $who's write on the Nix daemon's socket away (files in $dir)" {
+      icacls $dir /remove:g "*$(Sid $who)" | Out-Null
+      Check "icacls $dir"
+    }
+  }
+  # a socket made before the grants (or after one now dropped) does not have the directory's
+  if (Test-Path -LiteralPath $sockFile) {
+    $stale = @($sids | Where-Object { -not (HasWrite $sockFile $_) }) +
+      @($dropped | Where-Object { HasWrite $sockFile (Sid $_) })
+    if ($stale) {
+      Act "reset $sockFile's ACL to what it inherits (the daemon is not restarted)" {
+        icacls $sockFile /reset | Out-Null
+        Check "icacls $sockFile"
+      }
+    }
+  }
+}
+
 # Services, restarted only when what they run changes. For a launcher the real program is
 # registered, with the launcher's PATH, ahead of the machine's, in the service's environment
 foreach ($name in Names $New.services) {
