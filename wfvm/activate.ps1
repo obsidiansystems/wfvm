@@ -397,4 +397,34 @@ foreach ($name in Names $New.services) {
   }
 }
 
+# --- 4. impure settings: unpinned, converged by a vendor's installer ----------------------------------
+# last, as the slowest and least predictable. Each only checks whether the machine has what is
+# declared, and runs the vendor's installer if not; what that installs is the vendor's say
+
+# Office by Click-to-Run: installed when ClickToRun's ProductReleaseIds lack a declared product,
+# by the Office Deployment Tool, which downloads it from Microsoft. Run from a copy in a temporary
+# directory, as it writes beside itself. An installed Office is never changed to match the
+# description (channel, languages, excluded apps), nor removed once no longer declared
+if ($New.office) {
+  Write-Output "note: impure.office is not pinned: Click-to-Run installs whatever Microsoft serves, and Office may update itself"
+  $c2r = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -ErrorAction SilentlyContinue
+  $have = @(if ($c2r -and $c2r.ProductReleaseIds) { $c2r.ProductReleaseIds -split ',' })
+  $missing = @($New.office.products | Where-Object { $have -notcontains $_ })
+  if ($missing) {
+    Act "install Office $($missing -join ', ') by Click-to-Run, downloading from Microsoft (unpinned)" {
+      $tmp = Join-Path $env:TEMP "wfvm-office-$PID"
+      New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+      Copy-Item -LiteralPath $New.office.setup.Replace('/', '\') -Destination "$tmp\setup.exe"
+      Copy-Item -LiteralPath $New.office.config.Replace('/', '\') -Destination "$tmp\configuration.xml"
+      $p = Start-Process -FilePath "$tmp\setup.exe" -ArgumentList '/configure', "`"$tmp\configuration.xml`"" -WorkingDirectory $tmp -Wait -PassThru
+      Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+      if ($p.ExitCode) { throw "Office Deployment Tool exited with $($p.ExitCode)" }
+    }
+  } else {
+    Write-Output "Office $(@($New.office.products) -join ', ') already installed (Click-to-Run, version $($c2r.VersionToReport)): left as it is"
+  }
+} elseif ($Old -and $Old.office) {
+  Write-Output "note: impure.office no longer declared, Office left installed"
+}
+
 Write-Output "$(if ($DryRun) { 'dry run done' } else { 'activated' }): $Out"

@@ -40,6 +40,13 @@
 # activation (or rollback) removes against it; then everything declared, with Windows services
 # disabled before WFVM's services start (Windows' sshd frees port 22 for WFVM's).
 #
+# `impure.*` settings are lower quality than the rest, and named so: what they give is not pinned
+# by the description, only converged to, puppet-style, by a vendor's own installer that fetches
+# whatever its vendor serves at that moment and may update itself later. Activating checks
+# whether the machine already has what is declared and runs the installer only if not; it never
+# reconciles an installed product with a changed setting, nor removes one no longer declared.
+# Used only where a vendor gives no other way in. Both a dry run and activation say so.
+#
 # `-DryRun` prints what activating would change and changes nothing. `-From` compares with
 # another output's description instead of the current generation's.
 { pkgs, config }:
@@ -61,6 +68,7 @@ let
     "jigd"
     "nix-daemon"
     "sshd"
+    "impure"
   ];
   unknown = builtins.filter (n: !(builtins.elem n known)) (builtins.attrNames config);
 
@@ -177,6 +185,68 @@ let
 
   systemPackages = config.environment.systemPackages or [ ];
 
+  # `impure.office`: Microsoft Office by Click-to-Run, the only way Microsoft installs it, through
+  # the Office Deployment Tool (`setup.exe /configure <xml>`), which downloads Office from
+  # Microsoft's CDN at install time: which version arrives is Microsoft's say, not the
+  # description's, and Office updates itself afterwards unless `updates = false`. Installed once,
+  # when ClickToRun's ProductReleaseIds lack a declared product; never changed, repaired or
+  # removed after. No product keys or activation here: a retail product is activated by signing
+  # in, by hand.
+  #   products: Click-to-Run product IDs (`HomeBusiness2024Retail`, `O365ProPlusRetail`, ...)
+  #   languages ? [ "en-us" ]; excludeApps ? [ ] (`Teams`, `OneDrive`, `Outlook`, ...)
+  #   channel ? "Current" (`MonthlyEnterprise`, `PerpetualVL2024`, ...); updates ? true
+  officeConfig = config.impure.office or null;
+  # attribute values in the configuration XML
+  xmlAttr =
+    s:
+    builtins.replaceStrings
+      [ "&" "\"" "<" ]
+      [ "&amp;" "&quot;" "&lt;" ]
+      s;
+  officeProduct =
+    o: id:
+    "    <Product ID=\"${xmlAttr id}\">\n"
+    + lib.concatMapStringsSep "" (l: "      <Language ID=\"${xmlAttr l}\" />\n") (o.languages or [ "en-us" ])
+    + lib.concatMapStringsSep "" (a: "      <ExcludeApp ID=\"${xmlAttr a}\" />\n") (o.excludeApps or [ ])
+    + "    </Product>\n";
+  # AcceptEULA answers the license terms' prompt, for an unattended install; it configures no
+  # licensing (keys, activation)
+  officeXml =
+    o:
+    pkgs.writeText "office-configuration.xml" (
+      ''
+        <Configuration>
+          <Add OfficeClientEdition="64" Channel="${xmlAttr (o.channel or "Current")}">
+      ''
+      + lib.concatMapStringsSep "" (officeProduct o) o.products
+      + ''
+          </Add>
+          <Updates Enabled="${if o.updates or true then "TRUE" else "FALSE"}" />
+          <Display Level="None" AcceptEULA="TRUE" />
+        </Configuration>
+      ''
+    );
+  # The Office Deployment Tool's setup.exe as Microsoft's CDN serves it, pinned by hash. The URL
+  # is unversioned: a new ODT from Microsoft shows up as a hash mismatch (`impure.office.setupHash`
+  # to follow it) once this one is out of the store. Microsoft's versioned download,
+  # officedeploymenttool_<version>.exe, is a self-extracting cabinet around this same file (the
+  # hash below is that of 20527-20150's), which a build here would need a cabinet extractor for
+  officeSetup =
+    o:
+    builtins.fetchurl {
+      url = "https://officecdn.microsoft.com/pr/wsus/setup.exe";
+      sha256 = o.setupHash or "daea2a1c2beef16e88dded58916b9c4d816ff247e76ee5ebb41c3810fee16be1";
+    };
+  office =
+    if officeConfig == null then
+      null
+    else
+      {
+        inherit (officeConfig) products;
+        setup = officeSetup officeConfig;
+        config = officeXml officeConfig;
+      };
+
   description = {
     nixEnv = "${pkgs.nix}\\bin\\nix-env.exe";
     nixConf = config.nix.conf or null;
@@ -203,6 +273,8 @@ let
     drivers = map (d: "${d}") (config.drivers or [ ]);
     # Defender's real-time protection on or off; null leaves it alone
     defenderRealtime = config.defender.realtime or null;
+    # Office, unpinned, converged by Microsoft's installer (`impure.office`, above); null for none
+    inherit office;
   };
 
   # a PowerShell data file, not JSON: store paths of content-addressed derivations are put into

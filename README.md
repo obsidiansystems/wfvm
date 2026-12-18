@@ -74,3 +74,32 @@ in your own project, setup your flake like this:
   };
 }
 ```
+
+Impure settings of a machine configured in situ (`impure.*`)
+------------------------------------------------------------
+
+Everything else `wfvm/system.nix` declares is pinned: packages, files and registry values are
+what the description says, from the Nix store. Settings under `impure` are **lower quality** and
+named so: some software (Microsoft Office) can only be installed by its vendor's own installer,
+which downloads whatever the vendor serves at that moment. For these, activation works
+puppet-style: it checks whether the machine already has what is declared and runs the installer
+only if not. What gets installed is not pinned, may differ between machines and over time (the
+software may update itself), and an installed product is never changed to match a later edit
+of its settings, nor removed when no longer declared. Dry runs and activations print a note
+saying so, and whether they would install or find it already installed.
+
+`impure.office` installs Office by Click-to-Run through the Office Deployment Tool (its
+`setup.exe` pinned by hash; Office itself is not), with the configuration XML rendered from:
+
+```nix
+impure.office = {
+  products = [ "HomeBusiness2024Retail" ];  # Click-to-Run product IDs
+  languages = [ "en-us" ];                  # the default
+  excludeApps = [ "Teams" ];                # default none
+  channel = "Current";                      # the default
+  updates = false;                          # default true: Office updates itself
+};
+```
+
+It counts as installed when ClickToRun's `ProductReleaseIds` include every listed product. No
+product keys or activation: a retail product is activated by signing in to it, by hand.
