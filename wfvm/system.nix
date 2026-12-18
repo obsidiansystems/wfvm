@@ -47,6 +47,14 @@
 # reconciles an installed product with a changed setting, nor removes one no longer declared.
 # Used only where a vendor gives no other way in. Both a dry run and activation say so.
 #
+# `userRights.<right> = [ <who> ... ]` grants Windows user rights (Local Security Policy's "User
+# Rights Assignment"), e.g. `SeCreateSymbolicLinkPrivilege`, "Create symbolic links", which lets
+# non-elevated users make symlinks: narrower than Developer Mode, which allows that too but also
+# sideloading unsigned app packages. `"*"` is every signed-in user (Authenticated Users), else
+# account names and `@<group>`s. Those declared are added to whoever already holds the right
+# (Windows' defaults, or anyone's grants, are kept); those the previous generation declared and
+# this one does not lose it, never Administrators. A grant takes effect at the user's next logon.
+#
 # `-DryRun` prints what activating would change and changes nothing. `-From` compares with
 # another output's description instead of the current generation's.
 { pkgs, config }:
@@ -70,6 +78,7 @@ let
     "sshd"
     "impure"
     "rdp-pubkey"
+    "userRights"
   ];
   unknown = builtins.filter (n: !(builtins.elem n known)) (builtins.attrNames config);
 
@@ -316,6 +325,10 @@ let
       builtins.listToAttrs conveniences // builtins.mapAttrs (_: service) (config.services or { });
     # the Nix daemon's socket directory and who may connect (`nixDaemonSocket`); null for none
     daemonSocket = if nixDaemonSocket == { } then null else nixDaemonSocket;
+    # `{ <right> = [ <who> ... ]; }`, groups' `@` dropped, as `nixDaemonSocket.allowed`'s
+    userRights = builtins.mapAttrs (
+      _: map (u: if builtins.substring 0 1 u == "@" then builtins.substring 1 (-1) u else u)
+    ) (config.userRights or { });
     # inbound TCP rules `wfvm-<name>`: `{ port; program ? null; }`
     firewall = builtins.listToAttrs firewallConveniences // config.firewall or { };
     # `{ "HKLM:\\SOFTWARE\\..." = { <value> = <int: DWORD, string: REG_SZ>; }; }`

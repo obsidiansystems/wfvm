@@ -413,6 +413,51 @@ if ($sock) {
   }
 }
 
+# User rights (`SeCreateSymbolicLinkPrivilege` ...): those declared are added to whoever holds the
+# right, and those the previous generation declared and this one does not are taken off it, never
+# Administrators. Through secedit, which every Windows has: the current assignment is exported,
+# and each right that changes is configured back whole
+function RightHolders($right) {
+  $cfg = [IO.Path]::GetTempFileName()
+  secedit /export /cfg $cfg /areas USER_RIGHTS /quiet | Out-Null
+  Check "secedit /export"
+  $line = @(Get-Content -LiteralPath $cfg | Where-Object { $_ -match "^$right\s*=" })
+  Remove-Item -LiteralPath $cfg
+  if (-not $line) { return @() }
+  # holders are `*<sid>`, or a name where secedit found no SID
+  @(($line[0] -split '=', 2)[1].Split(',') | ForEach-Object { $_.Trim().TrimStart('*') } | Where-Object { $_ })
+}
+function SetRightHolders($right, $sids) {
+  $cfg = [IO.Path]::GetTempFileName()
+  $db = [IO.Path]::ChangeExtension([IO.Path]::GetTempFileName(), 'sdb')
+  Set-Content -LiteralPath $cfg -Encoding Unicode -Value @(
+    '[Unicode]', 'Unicode=yes', '[Version]', 'signature="$CHICAGO$"', 'Revision=1',
+    '[Privilege Rights]', "$right = $(($sids | ForEach-Object { "*$_" }) -join ',')")
+  secedit /configure /db $db /cfg $cfg /areas USER_RIGHTS /quiet | Out-Null
+  Check "secedit /configure ($right)"
+  Remove-Item -LiteralPath $cfg, $db -ErrorAction SilentlyContinue
+}
+$rights = Field $New 'userRights'
+$oldRights = Field $Old 'userRights'
+foreach ($right in @(@(Names $rights) + @(Names $oldRights) | Sort-Object -Unique)) {
+  $want = @(@(Field $rights $right) | Where-Object { $_ })
+  $wantSids = @($want | ForEach-Object { Sid $_ })
+  $holders = [Collections.ArrayList]@(RightHolders $right)
+  $changes = @()
+  foreach ($who in $want) {
+    $sid = Sid $who
+    if ($holders -contains $sid) { continue }
+    [void]$holders.Add($sid); $changes += "grant $who $right"
+  }
+  foreach ($who in @(@(Field $oldRights $right) | Where-Object { $_ })) {
+    $sid = Sid $who
+    if ($sid -eq 'S-1-5-32-544' -or $wantSids -contains $sid -or $holders -notcontains $sid) { continue }
+    $holders.Remove($sid); $changes += "take $right from $who"
+  }
+  if (-not $changes) { continue }
+  Act "$($changes -join '; ') (at their next logon)" { SetRightHolders $right @($holders) }
+}
+
 # Services, restarted only when what they run changes. For a launcher the real program is
 # registered, with the launcher's PATH, ahead of the machine's, in the service's environment
 foreach ($name in Names $New.services) {
