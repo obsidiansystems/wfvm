@@ -24,6 +24,7 @@ let
     optional = cond: x: if cond then [ x ] else [ ];
     optionals = cond: xs: if cond then xs else [ ];
     optionalString = cond: s: if cond then s else "";
+    optionalAttrs = cond: as: if cond then as else { };
     concatStrings = concatStringsSep "";
     concatMapStringsSep =
       sep: f: xs:
